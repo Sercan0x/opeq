@@ -140,6 +140,8 @@ export function delegatedSpends(tx, account, owner) {
 }
 
 const SVM = /^solana:[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+const B58KEY = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+const addr = (v, what) => { if (typeof v !== "string" || !B58KEY.test(v)) throw new Error(`the ${what} in the requirements is not a Solana address`); return pubkey(v); };
 
 export function checkRequirements(r) {
   if (!r || typeof r !== "object") throw new Error("payment requirements are missing");
@@ -151,7 +153,7 @@ export function checkRequirements(r) {
   if (typeof fee !== "string") throw new Error("the requirements name no fee payer");
   if (r.extra.splits != null) throw new Error("split payments are not supported");
   if (r.extra.memo != null && (typeof r.extra.memo !== "string" || enc.encode(r.extra.memo).length > 256)) throw new Error("the memo is not valid");
-  return { amount, mint: pubkey(r.asset), payTo: pubkey(r.payTo), feePayer: pubkey(fee), memo: r.extra.memo ?? null };
+  return { amount, mint: addr(r.asset, "token"), payTo: addr(r.payTo, "receiver"), feePayer: addr(fee, "fee payer"), memo: r.extra.memo ?? null };
 }
 
 export async function x402Payment({ rpc, requirements, agent, owner, resource, maxAmount, asset, genesis, randomHex }) {
@@ -162,6 +164,7 @@ export async function x402Payment({ rpc, requirements, agent, owner, resource, m
   if (q.amount > maxAmount) throw new Error(`the service asks for ${q.amount} base units, more than the ${maxAmount} this agent may pay at once`);
   const ownerKey = typeof owner === "string" ? pubkey(owner) : owner;
   if (eq(q.feePayer, agent.pub) || eq(q.feePayer, ownerKey)) throw new Error("the fee payer must be the facilitator, not the agent or the owner");
+  if (eq(q.payTo, agent.pub) || eq(q.payTo, ownerKey)) throw new Error("the service asks to be paid at the agent or the OPEQ account itself");
   const mint = readMint(await rpc.account(q.mint));
   const source = ataOf(ownerKey, q.mint, mint.program);
   const acc = readTokenAccount(await rpc.account(source));

@@ -1,4 +1,5 @@
-import { promises as fs, constants as C, openSync, writeSync, closeSync, readFileSync, unlinkSync, linkSync, lstatSync, fsyncSync } from "node:fs";
+import { promises as fs, constants as C, openSync, writeSync, closeSync, readFileSync, unlinkSync, linkSync, lstatSync, fsyncSync, readlinkSync } from "node:fs";
+import { hostname } from "node:os";
 import { join } from "node:path";
 import { createHash, randomBytes } from "node:crypto";
 import { checkForward } from "./src/lib/vaultstore.js";
@@ -20,9 +21,18 @@ function readLock(path) {
   try { return readFileSync(path, "utf8"); } catch (e) { if (e.code === "ENOENT") return null; throw e; }
 }
 
+function where() {
+  const parts = [hostname()];
+  try { parts.push(readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim()); } catch {}
+  try { parts.push(readlinkSync("/proc/self/ns/pid")); } catch {}
+  return createHash("sha256").update(parts.join("\n")).digest("hex").slice(0, 16);
+}
+
+const HERE = where();
+
 function pidOf(text) {
-  const m = /^(\d+) [0-9a-f]{32}$/.exec(text || "");
-  return m ? Number(m[1]) : null;
+  const m = /^(\d+) [0-9a-f]{32} ([0-9a-f]{16})$/.exec(text || "");
+  return m && m[2] === HERE ? Number(m[1]) : null;
 }
 
 function exclusive(path, text) {
@@ -41,16 +51,15 @@ function checkDir(dir) {
 
 function takeLock(dir) {
   const path = join(dir, LOCK);
-  const mine = `${process.pid} ${randomBytes(16).toString("hex")}`;
+  const mine = `${process.pid} ${randomBytes(16).toString("hex")} ${HERE}`;
   const tmp = join(dir, `.lock-${randomBytes(8).toString("hex")}`);
   exclusive(tmp, mine);
   try {
     try { linkSync(tmp, path); return mine; } catch (e) { if (e.code !== "EEXIST") throw e; }
     const held = readLock(path);
     const pid = pidOf(held);
-    if (pid === null || alive(pid)) {
-      throw new Error(`another process${pid ? ` (pid ${pid})` : ""} is using this wallet folder; one-time keys must never be used from two places at once`);
-    }
+    if (pid === null) throw new Error(`this wallet folder is locked by a process on another machine, container or boot. One-time keys must never be used from two places at once. If you are sure nothing else uses it, delete ${path}`);
+    if (alive(pid)) throw new Error(`another process (pid ${pid}) is using this wallet folder; one-time keys must never be used from two places at once`);
     const tk = join(dir, TAKEOVER);
     try { exclusive(tk, mine); } catch (e) {
       if (e.code === "EEXIST") throw new Error(`another process is taking over this wallet folder. If none is running, delete ${tk}`);

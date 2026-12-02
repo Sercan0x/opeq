@@ -118,17 +118,18 @@ import { EvmAgentKey, pullForAgent, payX402Evm } from "@opeqlabs/sdk";
 const agent = EvmAgentKey.generate();
 await base.allowAgent(agent.address, usdc, 5_000_000n);
 
-await pullForAgent({ rpcUrl, chainId: 8453, agent, token: usdc, owner: base.address, amount: 2_000_000n });
-const p = await payX402Evm({ rpcUrl, chainId: 8453, requirements, agent, asset: usdc, maxAmount: 1_000_000n });
+const p = await payX402Evm({ rpcUrl, chainId: 8453, requirements, agent, asset: usdc, maxAmount: 1_000_000n, payTo: expectedReceiver, pullFrom: base.address });
 fetch(url, { headers: { "PAYMENT-SIGNATURE": p.header } });
 
 await base.revokeAgent(agent.address, usdc);
 ```
 
 - The agent needs a little ETH for `pullForAgent`. Tokens it has taken stay on its address until it pays; that part is not quantum-resistant, and it is never more than the limit.
-- `payX402Evm` supports EIP-3009 only (not Permit2) and refuses another chain, another token, paying the agent itself, and anything above `maxAmount`.
+- `payX402Evm` supports EIP-3009 only (not Permit2) and refuses another chain, another token, paying the agent itself, and anything above `maxAmount`. Pass `payTo` to refuse any other receiver.
+- With `pullFrom`, it checks the whole request first and only then pulls what the agent is missing from the OPEQ account. Without it, call `pullForAgent` yourself, after your own checks.
+- A payment header you hand to a service can be settled until its `validBefore`. If the service answers with an error, do not pay again for the same request inside that window.
 
-`examples/agent-x402.mjs` runs the whole exchange against a real x402 service: it asks, reads the `402` request, checks the receiver, pulls the price under the limit and pays. Tested on Base Sepolia against DECA Labs' sandbox.
+`examples/agent-x402.mjs` runs the whole exchange against a real x402 service: it asks, reads the `402` request, checks everything, pulls only what the agent is missing and pays. Tested on Base Sepolia against DECA Labs' sandbox.
 
 ## Verify without trusting anyone
 
@@ -151,6 +152,7 @@ Bring your own, two per network from different providers, over https. `rpc.opeq.
 
 ## Known limits
 
+- The wallet folder lock is tied to the machine, the boot and the process namespace. A lock left by another machine or container is never taken over automatically; delete it by hand only when you are sure nothing else uses the folder.
 - On EVM, a takeover (`useHere()`) picks its one-time key from the local record. If two devices take over the same account at the same moment, or a store is lost and restored, they can pick the same key. Take over from one device at a time and never restore a store from a backup.
 
 ## Tests
@@ -161,12 +163,14 @@ node sdk/test/run.mjs
 node sdk/test/e2e_anvil.mjs
 node sdk/test/e2e_devnet.mjs <funded devnet keypair json>
 node sdk/test/attack.mjs
+node sdk/test/attack020.mjs
 X402_FACILITATOR=https://x402.org/facilitator node sdk/test/e2e_agent_devnet.mjs <funded devnet keypair json>
 ```
 
 - `run.mjs` checks the JS code against vectors from the Python reference implementation (`sdk/test/gen_vectors.py`): words, key trees, addresses, signatures and the exact signed message. Every result must be byte-identical.
 - `e2e_anvil.mjs` runs a full EVM account on a local chain: setup, sends, offline verification, and a takeover from a second device.
 - `e2e_devnet.mjs` does the same on Solana devnet: activate, send, verify, rekey.
+- `attack020.mjs` covers the 0.2.0 attack round: a lying RPC blockhash, payment requests that must be refused before any funds move, receiver and signing-domain checks, hostile execute calldata, short passwords, and secrets in logs.
 - `attack.mjs` runs the attacks from the security review: lock races between processes, symlink and permission tricks on the wallet folder, signature forgeries against the verifiers, malformed amounts and data, shared fee keys, and packing a stray wallet file.
 
 ## License

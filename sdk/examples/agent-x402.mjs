@@ -1,4 +1,4 @@
-import { EvmAgentKey, pullForAgent, payX402Evm } from "@opeqlabs/sdk";
+import { EvmAgentKey, payX402Evm } from "@opeqlabs/sdk";
 
 const [, , url, owner, token, payTo, maxAmount] = process.argv;
 const chainId = Number(process.env.OPEQ_CHAIN || 8453);
@@ -17,11 +17,8 @@ const ask = await post({});
 if (ask.status !== 402) { console.log(ask.status, await ask.text()); process.exit(0); }
 const raw = ask.headers.get("payment-required");
 const pr = raw ? JSON.parse(Buffer.from(raw, "base64").toString("utf8")) : await ask.json();
-const req = pr.accepts.find((r) => r.network === `eip155:${chainId}` && r.asset.toLowerCase() === token.toLowerCase());
+const req = (Array.isArray(pr.accepts) ? pr.accepts : []).find((r) => r && r.network === `eip155:${chainId}` && typeof r.asset === "string" && r.asset.toLowerCase() === token.toLowerCase());
 if (!req) throw new Error("the service does not take this token on this chain");
-if (req.payTo.toLowerCase() !== payTo.toLowerCase()) throw new Error(`the service asks to pay ${req.payTo}, not the address you expect`);
-
-await pullForAgent({ rpcUrl, chainId, agent, token, owner, amount: BigInt(req.amount) });
-const p = await payX402Evm({ rpcUrl, chainId, requirements: req, agent, asset: token, maxAmount: BigInt(maxAmount), resource: pr.resource });
+const p = await payX402Evm({ rpcUrl, chainId, requirements: req, agent, asset: token, maxAmount: BigInt(maxAmount), payTo, pullFrom: owner, resource: pr.resource, onHash: (h) => console.log("pull", h) });
 const paid = await post({ "PAYMENT-SIGNATURE": p.header });
 console.log(paid.status, await paid.text());

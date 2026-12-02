@@ -3,6 +3,9 @@ import { sign, addressOf, toBig, toBytes32 } from "./secp256k1.js";
 import { hexToBytes, bytesToHex, signTx1559 } from "./evmtx.js";
 
 const U256 = 1n << 256n;
+const CURVE_N = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;
+const MAX_PULL_GAS = 150000n;
+const MAX_PRIO = 2000000000n;
 const enc = new TextEncoder();
 const sel = (s) => keccak256(enc.encode(s)).slice(0, 4);
 export const SEL = {
@@ -11,6 +14,7 @@ export const SEL = {
   transferFrom: sel("transferFrom(address,address,uint256)"),
   balanceOf: sel("balanceOf(address)"),
   decimals: sel("decimals()"),
+  domainSeparator: sel("DOMAIN_SEPARATOR()"),
 };
 const ADDR = /^0x[0-9a-fA-F]{40}$/;
 const low = (a) => {
@@ -42,6 +46,17 @@ export async function readBalance(rpc, token, who, block = "latest") { return ui
 const DOMAIN_T = keccak256(enc.encode("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)"));
 const AUTH_T = keccak256(enc.encode("TransferWithAuthorization(address from,address to,uint256 value,uint256 validAfter,uint256 validBefore,bytes32 nonce)"));
 
+export function domainSeparator({ name, version, chainId, token }) {
+  return keccak256(cat(DOMAIN_T, keccak256(enc.encode(name)), keccak256(enc.encode(version)), word(chainId), addrWord(token)));
+}
+
+async function checkDomain(rpc, q, chainId) {
+  let onChain;
+  try { onChain = await rpc.call("eth_call", [{ to: q.asset, data: bytesToHex(SEL.domainSeparator) }, "latest"]); } catch { return; }
+  if (typeof onChain !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(onChain)) return;
+  if (onChain.toLowerCase() !== bytesToHex(domainSeparator({ name: q.name, version: q.version, chainId, token: q.asset })).toLowerCase()) throw new Error("the token's signing name or version in the request does not match the token contract");
+}
+
 export function authorizationDigest({ name, version, chainId, token, from, to, value, validAfter, validBefore, nonce }) {
   for (const v of [chainId, validAfter, validBefore]) amount(BigInt(v));
   const domain = keccak256(cat(DOMAIN_T, keccak256(enc.encode(name)), keccak256(enc.encode(version)), word(chainId), addrWord(token)));
@@ -54,7 +69,7 @@ export function authorizationDigest({ name, version, chainId, token, from, to, v
 export class EvmAgentKey {
   #priv;
   constructor(priv) {
-    if (typeof priv !== "bigint" || priv <= 0n) throw new Error("bad agent key");
+    if (typeof priv !== "bigint" || priv <= 0n || priv >= CURVE_N) throw new Error("bad agent key");
     this.#priv = priv;
     this.address = addressOf(priv);
     Object.freeze(this);
@@ -86,15 +101,22 @@ export function checkEvmRequirements(r, chainId) {
   return { value, asset: low(r.asset), payTo: low(r.payTo), name: x.name, version: x.version, timeout: t };
 }
 
-export async function x402EvmPayment({ rpc, chainId, requirements, agent, asset, maxAmount, now, resource }) {
+export async function x402EvmPayment({ rpc, chainId, requirements, agent, asset, maxAmount, now, resource, payTo, pullFrom, onHash }) {
   if (!(agent instanceof EvmAgentKey)) throw new Error("agent must be an EvmAgentKey");
   if (typeof maxAmount !== "bigint" || maxAmount < 1n) throw new Error("pass a per-payment cap (maxAmount)");
   const q = checkEvmRequirements(requirements, chainId);
   if (q.asset !== low(asset)) throw new Error("the service asks to be paid in a token this agent is not set up to pay with");
   if (q.value > maxAmount) throw new Error(`the service asks for ${q.value} base units, more than the ${maxAmount} this agent may pay at once`);
   if (q.payTo === agent.address) throw new Error("the service asks the agent to pay itself");
+  if (payTo !== undefined && q.payTo !== low(payTo)) throw new Error(`the service asks to be paid at ${q.payTo}, not at the address you expect`);
+  if (pullFrom !== undefined && q.payTo === low(pullFrom)) throw new Error("the service asks to be paid at the OPEQ account itself");
   if (Number(await rpc.call("eth_chainId", [])) !== chainId) throw new Error("the RPC is on another network");
-  const bal = await readBalance(rpc, q.asset, agent.address);
+  await checkDomain(rpc, q, chainId);
+  let bal = await readBalance(rpc, q.asset, agent.address);
+  if (pullFrom !== undefined && bal < q.value) {
+    await pullFromOwner({ rpc, chainId, agent, token: q.asset, owner: low(pullFrom), value: q.value - bal, onHash });
+    bal = await readBalance(rpc, q.asset, agent.address);
+  }
   if (bal < q.value) throw new Error(`the agent holds ${bal}, less than the requested ${q.value}; pull more from the OPEQ account first`);
   const t = BigInt(Math.floor(now ?? Date.now() / 1000));
   const nonce = bytesToHex(crypto.getRandomValues(new Uint8Array(32)));
@@ -110,15 +132,19 @@ export async function pullFromOwner({ rpc, chainId, agent, token, owner, value, 
   const left = await readAllowance(rpc, token, owner, agent.address);
   if (left < value) throw new Error(`the OPEQ account allows this agent ${left}, less than ${value}`);
   const data = transferFromData(owner, agent.address, value);
-  const [pending, latest] = await Promise.all(["pending", "latest"].map((t) => rpc.call("eth_getTransactionCount", [agent.address, t])));
-  if (Number(pending) > Number(latest)) throw new Error("an earlier transaction from the agent is still pending; wait for it before pulling again");
-  const nonce = Number(latest);
+  const [pending, latest] = (await Promise.all(["pending", "latest"].map((t) => rpc.call("eth_getTransactionCount", [agent.address, t])))).map(Number);
+  if (!Number.isSafeInteger(pending) || !Number.isSafeInteger(latest) || latest < 0) throw new Error("the RPC returned a bad transaction count");
+  if (pending > latest) throw new Error("an earlier transaction from the agent is still pending; wait for it before pulling again");
+  const nonce = latest;
   const block = await rpc.call("eth_getBlockByNumber", ["latest", false]);
   if (!block || !block.baseFeePerGas) throw new Error("the RPC did not report a base fee");
   let prio = 1000000n;
   try { const p = BigInt(await rpc.call("eth_maxPriorityFeePerGas", [])); if (p > prio) prio = p; } catch {}
+  if (prio > MAX_PRIO) prio = MAX_PRIO;
   const base = BigInt(block.baseFeePerGas);
+  if (base > 500n * 10n ** 9n) throw new Error("the network fee reported by the RPC is too high to pull safely");
   const gas = BigInt(await rpc.call("eth_estimateGas", [{ from: agent.address, to: low(token), data: bytesToHex(data) }])) * 13n / 10n;
+  if (gas < 21000n || gas > MAX_PULL_GAS) throw new Error("the gas estimate from the RPC is out of range for a token pull");
   const tx = agent.signTx({ chainId, nonce, maxPriorityFeePerGas: prio, maxFeePerGas: base * 2n + prio, gas, to: low(token), value: 0n, data });
   const hash = await rpc.call("eth_sendRawTransaction", [tx.raw]);
   if (onHash) onHash(hash);

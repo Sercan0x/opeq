@@ -16,7 +16,7 @@ import * as AE from "./src/lib/agentevm.js";
 
 installLocks();
 
-export const VERSION = "0.1.0";
+export const VERSION = "0.2.0";
 
 export const NETWORKS = Object.freeze({
   mainnet: Object.freeze({ program: "HL598vrersxS5AUUV6NyzHgpSyK31xAmqMsqUhxzeKm8", genesis: "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d" }),
@@ -100,6 +100,10 @@ function priceFor(rpc) {
   };
 }
 
+const INSPECT = Symbol.for("nodejs.util.inspect.custom");
+const hide = (o, name, value) => Object.defineProperty(o, name, { value, writable: true, enumerable: false, configurable: false });
+const checkPassword = (p) => { if (typeof p !== "string" || p.length < 8) throw new Error("use a password of at least 8 characters"); };
+
 export class Vault {
   constructor({ rpcUrl, network = "mainnet", program, genesis, store, compute = localCompute, checkRpcUrl } = {}) {
     const net = NETWORKS[network];
@@ -125,12 +129,14 @@ export class Vault {
   }
 
   async create(password, progress) {
+    checkPassword(password);
     const { record, words } = await this.engine.create(password, progress);
     await this.engine.save(record);
     return { id: record.id, words: words.join(" ") };
   }
 
   async recover(words, password, progress) {
+    checkPassword(password);
     await this.engine.checkCluster();
     const rec = await this.engine.recover(text(words), password, progress, null);
     const old = await this.store.get(rec.id);
@@ -154,14 +160,17 @@ export class Vault {
 
 export class Account {
   constructor(vault, engine, session) {
-    this.vault = vault;
-    this.e = engine;
-    this.s = session;
+    hide(this, "vault", vault);
+    hide(this, "e", engine);
+    hide(this, "s", session);
+    hide(this, "payer", null);
+    hide(this, "chains", new Map());
     this.id = session.id;
     this.address = session.id;
-    this.payer = null;
-    this.chains = new Map();
   }
+
+  toJSON() { return { id: this.id, address: this.address }; }
+  [INSPECT]() { return `Account { address: '${this.address}' }`; }
 
   live() { if (!this.s) throw new Error("this account is closed"); }
 
@@ -245,9 +254,8 @@ export class Account {
     const m = A.readMint(await this.e.rpc.account(mk));
     const source = A.ataOf(this.s.wallet, mk, m.program);
     const t = A.readTokenAccount(await this.e.rpc.account(source));
-    if (!t.delegate) return { result: null, revoked: null };
     const result = await (await this.use()).exec([A.revokeIx(m.program, source, this.s.wallet)], 400000, progress);
-    return { result, revoked: b58encode(t.delegate) };
+    return { result, revoked: t.delegate ? b58encode(t.delegate) : null };
   }
 
   async useHere(progress) {
@@ -276,6 +284,12 @@ export class Account {
       master: this.s.master.slice(), compute: this.e.compute,
     });
     await c.loadIdentity(null);
+    const tail = `:evm:${c.id}:${c.account}`;
+    const other = (await this.vault.store.all()).find((r) => r && typeof r.id === "string" && r.id.endsWith(tail) && r.id !== c.key);
+    if (other) {
+      c.master.fill(0);
+      throw new Error("these words already use this EVM account under another wallet record in this store (for example opened on another Solana network). Use that one: two records would keep two separate one-time key counters for the same account");
+    }
     const a = new EvmAccount(c);
     this.chains.set(a, true);
     return a;
@@ -296,11 +310,14 @@ export class Account {
 
 export class EvmAccount {
   constructor(chain) {
-    this.c = chain;
+    hide(this, "c", chain);
     this.chainId = chain.id;
     this.address = chain.account;
     this.feeAddress = chain.feeAddress;
   }
+
+  toJSON() { return { chainId: this.chainId, address: this.address, feeAddress: this.feeAddress }; }
+  [INSPECT]() { return `EvmAccount { chainId: ${this.chainId}, address: '${this.address}' }`; }
 
   live() { if (!this.c) throw new Error("this EVM account is closed"); }
 
@@ -379,10 +396,11 @@ const AGENT_TOKEN = Symbol("agent key");
 export class AgentKey {
   #key;
   #secret;
+  #pub;
 
   constructor(token, pub, key, secret) {
     if (token !== AGENT_TOKEN) throw new Error("use AgentKey.generate() or AgentKey.fromSecret()");
-    this.pub = pub;
+    this.#pub = Uint8Array.from(pub);
     this.address = b58encode(pub);
     this.#key = key;
     this.#secret = secret;
@@ -406,11 +424,14 @@ export class AgentKey {
     } finally { pkcs8.fill(0); }
   }
 
+  get pub() { return this.#pub.slice(); }
+
   async sign(message) { return new Uint8Array(await crypto.subtle.sign({ name: "Ed25519" }, this.#key, message)); }
 
   secretHex() { return bytesToHex(this.#secret).slice(2); }
 
   toJSON() { return { address: this.address }; }
+  [INSPECT]() { return `AgentKey { address: '${this.address}' }`; }
 }
 
 export async function payX402({ rpcUrl, requirements, agent, owner, asset, maxAmount, resource }) {
@@ -434,11 +455,11 @@ export async function pullForAgent({ rpcUrl, chainId, agent, token, owner, amoun
   return AE.pullFromOwner({ rpc: new EvmRpc(rpcUrl), chainId, agent, token: checkAddress(token), owner: checkAddress(owner), value: amount(value, "amount", U256, 1n), onHash });
 }
 
-export async function payX402Evm({ rpcUrl, chainId, requirements, agent, asset, maxAmount, resource }) {
+export async function payX402Evm({ rpcUrl, chainId, requirements, agent, asset, maxAmount, resource, payTo, pullFrom, onHash }) {
   httpsUrl(rpcUrl, "rpcUrl");
   if (!EVM_CHAINS[chainId]) throw new Error(`chain ${chainId} is not an OPEQ network`);
   if (asset == null) throw new Error("pass asset: the token contract this agent pays with");
-  const r = await AE.x402EvmPayment({ rpc: new EvmRpc(rpcUrl), chainId, requirements, agent, asset: checkAddress(asset), maxAmount: amount(maxAmount, "maxAmount", U256, 1n), resource });
+  const r = await AE.x402EvmPayment({ rpc: new EvmRpc(rpcUrl), chainId, requirements, agent, asset: checkAddress(asset), maxAmount: amount(maxAmount, "maxAmount", U256, 1n), resource, payTo: payTo == null ? undefined : checkAddress(payTo), pullFrom: pullFrom == null ? undefined : checkAddress(pullFrom), onHash });
   return { ...r, header: AE.encodeHeader(r.payload) };
 }
 
@@ -450,13 +471,39 @@ export function solanaAccountFor(pubSeed, root, network = "mainnet") {
 
 const exact = (v, n) => { const b = bytes(v); if (b.length !== n) throw new Error("wrong length"); return b; };
 
+function solanaShapeOk(d, keys, program, aid) {
+  const pathEnd = P.SIG_OFF + W.SIG_LEN + W.PATH_LEN;
+  if (d.length < pathEnd || d[0] !== P.IX_EXEC) return true;
+  const leaf = (d[1] | (d[2] << 8) | (d[3] << 16) | (d[4] << 24)) >>> 0;
+  if (leaf >= P.EXEC_LEAF_LIMIT) return false;
+  const prog = b58encode(program), wallet = b58encode(P.walletPda(aid, program).key);
+  let o = pathEnd;
+  const count = d[o++];
+  for (let k = 0; k < count; k++) {
+    if (o + 2 > d.length || d[o] >= keys.length || keys[d[o]] === prog) return false;
+    o++;
+    const ml = d[o++];
+    for (let j = 0; j < ml; j++) {
+      if (o + 2 > d.length || d[o] >= keys.length) return false;
+      const key = keys[d[o++]], fl = d[o++];
+      if (fl & ~(P.F_SIGNER | P.F_WRITABLE) & 0xff) return false;
+      if ((fl & P.F_SIGNER) && key !== wallet) return false;
+    }
+    if (o + 2 > d.length) return false;
+    o += 2 + (d[o] | (d[o + 1] << 8));
+  }
+  return true;
+}
+
 export function verifySolanaInstruction(data, accountKeys, { pubSeed, root, aid, epoch }, network = "mainnet") {
   try {
     const program = pubkey(NETWORKS[network].program);
     const keys = accountKeys.map((k) => (typeof k === "string" ? b58encode(pubkey(k)) : b58encode(exact(k, 32))));
     if (!Number.isInteger(epoch) || epoch < 0 || epoch > 0xffffffff) return null;
     const cur = { pubSeed: exact(pubSeed, W.N), root: exact(root, W.N), aid: exact(aid, 32), epoch };
-    return signedLeaf(bytes(data), keys, program, cur);
+    const d = bytes(data);
+    if (keys.length > 64 || !solanaShapeOk(d, keys, program, cur.aid)) return null;
+    return signedLeaf(d, keys, program, cur);
   } catch { return null; }
 }
 
@@ -474,16 +521,22 @@ export function decodeEvmExecute(calldata) {
   const d = bytes(calldata);
   if (d.length < 4 + 192 || !eq(d.subarray(0, 4), E.EXECUTE_SELECTOR)) throw new Error("not an OPEQ execute call");
   const b = d.subarray(4);
-  const callsAt = small(b, 0, b.length), leaf = small(b, 32, E.LEAVES - 1), deadline = word(b, 64);
+  const callsAt = small(b, 0, b.length), leaf = small(b, 32, E.EXEC_LIMIT - 1), deadline = word(b, 64);
+  if (deadline >= 1n << 64n) throw new Error("the deadline does not fit in a uint64");
   const salt = small(b, 96, 0xffffffff), rnd = b.slice(128, 128 + E.N), proofAt = small(b, 160, b.length);
   const n = small(b, callsAt, 256), calls = [];
+  let next = 32 * n;
   for (let i = 0; i < n; i++) {
-    const at = callsAt + 32 + small(b, callsAt + 32 + i * 32, b.length);
+    const rel = small(b, callsAt + 32 + i * 32, b.length);
+    if (rel !== next) throw new Error("calldata is not in the exact form the OPEQ account accepts");
+    const at = callsAt + 32 + rel;
+    if (small(b, at + 64, b.length) !== 96) throw new Error("calldata is not in the exact form the OPEQ account accepts");
     const to = "0x" + bytesToHex(b.slice(at + 12, at + 32)).replace(/^0x/, "");
     const value = word(b, at + 32);
     const dAt = at + small(b, at + 64, b.length);
     const len = small(b, dAt, b.length);
     if (dAt + 32 + len > b.length) throw new Error("call data runs past the end");
+    next += 128 + Math.ceil(len / 32) * 32;
     calls.push({ to, value, data: b.slice(dAt + 32, dAt + 32 + len) });
   }
   const plen = small(b, proofAt, b.length);

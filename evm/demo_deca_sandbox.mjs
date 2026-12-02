@@ -60,6 +60,7 @@ console.log("  DECA answers", ask.status, ask.statusText);
 const req = pr && pr.accepts && pr.accepts.find((r) => r.network === `eip155:${CHAIN}` && r.asset.toLowerCase() === USDC);
 if (!req) { console.log("  no Base Sepolia USDC option:", JSON.stringify(pr).slice(0, 600)); process.exit(1); }
 if (req.payTo.toLowerCase() !== DECA_WALLET) { console.log("  payTo is not DECA's published wallet, refusing:", req.payTo); process.exit(1); }
+if (req.scheme !== "exact" || !/^[0-9]{1,30}$/.test(String(req.amount)) || BigInt(req.amount) < 1n || BigInt(req.amount) > 1_000_000n) { console.log("  the price is not the 1 USDC DECA publishes, refusing:", req.amount); process.exit(1); }
 console.log("  price", usd(req.amount), "to", req.payTo, "(decalabs.base.eth)");
 
 step("The agent takes what it needs under its limit and pays over x402");

@@ -95,6 +95,7 @@ export const SYSTEM = new Uint8Array(32);
 export const COMPUTE_BUDGET = pubkey("ComputeBudget111111111111111111111111111111");
 
 export function compileV0(payer, ixs, blockhash, tables = []) {
+  if (!(blockhash instanceof Uint8Array) || blockhash.length !== 32) throw new Error("the blockhash must be 32 bytes");
   const key = (k) => b58encode(k);
   const metas = new Map([[key(payer), { k: payer, s: true, w: true }]]);
   const order = [key(payer)];
@@ -217,7 +218,13 @@ export class Rpc {
 
   async balance(k) { return (await this.call("getBalance", [b58encode(k), { commitment: "confirmed" }])).value; }
   async slot() { return this.call("getSlot", [{ commitment: "confirmed" }]); }
-  async blockhash() { return b58decode((await this.call("getLatestBlockhash", [{ commitment: "confirmed" }])).value.blockhash); }
+  async blockhash() {
+    const v = (await this.call("getLatestBlockhash", [{ commitment: "confirmed" }])).value.blockhash;
+    if (typeof v !== "string" || !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(v)) throw new Error("the RPC returned a malformed blockhash");
+    const h = b58decode(v);
+    if (h.length !== 32) throw new Error("the RPC returned a malformed blockhash");
+    return h;
+  }
   async rent(size) { return this.call("getMinimumBalanceForRentExemption", [size]); }
 
   async lookupTable(addr) {

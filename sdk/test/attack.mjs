@@ -30,10 +30,16 @@ appendFileSync(log, t0 + " " + t1 + "\\n");
 await s.close();`;
 
 {
+  const probe = scratch(), ps = await FileStore.open(probe);
+  var HOST = readFileSync(join(probe, ".lock"), "utf8").split(" ")[2];
+  await ps.close(); rmSync(probe, { recursive: true, force: true });
+}
+
+{
   let worst = 0;
   for (let trial = 0; trial < 10; trial++) {
     const dir = scratch(), log = join(dir, "..", `atk-log-${process.pid}-${trial}`);
-    writeFileSync(join(dir, ".lock"), "999999999 " + "cd".repeat(16));
+    writeFileSync(join(dir, ".lock"), "999999999 " + "cd".repeat(16) + " " + HOST);
     await Promise.all(Array.from({ length: 12 }, () => new Promise((res) => spawn(process.execPath, ["--input-type=module", "-e", holder, dir, log], { stdio: "ignore" }).on("exit", res))));
     const spans = existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").filter(Boolean).map((l) => l.split(" ").map(Number)) : [];
     for (const [a0, a1] of spans) worst = Math.max(worst, spans.filter(([b0, b1]) => b0 < a1 && a0 < b1).length);
@@ -45,7 +51,7 @@ await s.close();`;
 {
   const dir = scratch();
   writeFileSync(join(dir, ".lock"), "");
-  await refused(() => FileStore.open(dir), /another process/, "an empty lock file counts as busy, not stale");
+  await refused(() => FileStore.open(dir), /another machine|another process/, "an empty lock file counts as busy, not stale");
   rmSync(dir, { recursive: true, force: true });
 }
 
@@ -53,7 +59,7 @@ await s.close();`;
   const dir = scratch();
   const a = await FileStore.open(dir);
   await a.put({ id: "x", epoch: 0, next_leaf: 1, active: true });
-  writeFileSync(join(dir, ".lock"), `${process.pid} ${"ef".repeat(16)}`);
+  writeFileSync(join(dir, ".lock"), `${process.pid} ${"ef".repeat(16)} ${HOST}`);
   await refused(() => a.put({ id: "x", epoch: 0, next_leaf: 2, active: true }), /no longer holds/, "a store whose lock was replaced stops before writing");
   rmSync(dir, { recursive: true, force: true });
 }
