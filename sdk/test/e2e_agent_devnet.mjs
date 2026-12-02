@@ -99,9 +99,10 @@ try {
   const rv = await acct.revokeAgent(mint);
   await sleep(2000);
   ok(rv.revoked === other.address && (await acct.agentAllowance(mint)).agent === null, "revokeAgent removes the allowance");
-  ok((await acct.revokeAgent(mint)).result === null, "revoking twice sends nothing");
+  const twice = await acct.revokeAgent(mint);
+  ok(twice.result !== null && twice.revoked === null && (await acct.agentAllowance(mint)).agent === null, "revoking again still sends a revoke, so a lying RPC cannot skip it");
   const after = await acct.status();
-  ok(after.nextLeaf - before.nextLeaf <= 4, `payments use no one-time keys: ${after.nextLeaf - before.nextLeaf} used for two allowances and one revoke`);
+  ok(after.nextLeaf - before.nextLeaf <= 5, `payments use no one-time keys: ${after.nextLeaf - before.nextLeaf} used for two allowances and two revokes`);
   acct.close();
 } catch (e) { fail++; console.log("FAIL", e.stack || e.message); }
 console.log(`\n${pass} passed, ${fail} failed`);
