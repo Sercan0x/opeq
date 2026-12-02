@@ -1,6 +1,6 @@
 # @opeqlabs/sdk
 
-Quantum-resistant accounts for Solana, Ethereum, Base, Arbitrum and Robinhood Chain.
+Quantum-resistant accounts for Solana, Ethereum, Base, Arbitrum, Robinhood Chain and Elysium, and x402 payments for AI agents under a spending limit the token contract enforces.
 
 An OPEQ account is controlled by hash-based one-time keys (WOTS+ in a Merkle tree of 1024 keys) instead of an elliptic-curve key. A quantum computer that breaks Ed25519 or secp256k1 does not break it. This SDK lets you create those accounts, sign with them and verify their signatures from your own code.
 
@@ -127,6 +127,8 @@ await base.revokeAgent(agent.address, usdc);
 
 - The agent needs a little ETH for `pullForAgent`. Tokens it has taken stay on its address until it pays; that part is not quantum-resistant, and it is never more than the limit.
 - `payX402Evm` supports EIP-3009 only (not Permit2) and refuses another chain, another token, paying the agent itself, and anything above `maxAmount`.
+
+`examples/agent-x402.mjs` runs the whole exchange against a real x402 service: it asks, reads the `402` request, checks the receiver, pulls the price under the limit and pays. Tested on Base Sepolia against DECA Labs' sandbox.
 
 ## Verify without trusting anyone
 

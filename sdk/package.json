@@ -1,7 +1,7 @@
 {
   "name": "@opeqlabs/sdk",
-  "version": "0.1.0",
-  "description": "Quantum-resistant accounts for Solana and EVM networks: one-time hash-based keys, signing and offline verification.",
+  "version": "0.2.0",
+  "description": "Quantum-resistant accounts for Solana and EVM networks: one-time hash-based keys, signing, offline verification and x402 payments for AI agents under an on-chain spending limit.",
   "type": "module",
   "main": "./index.js",
   "exports": {
@@ -14,6 +14,6 @@
   "license": "Apache-2.0",
   "repository": { "type": "git", "url": "https://github.com/Sercan0x/opeq", "directory": "sdk" },
   "homepage": "https://opeq.io",
-  "keywords": ["solana", "ethereum", "post-quantum", "wots", "wallet", "self-custody"],
+  "keywords": ["solana", "ethereum", "base", "post-quantum", "wots", "wallet", "self-custody", "x402", "ai-agents", "agent-payments"],
   "sideEffects": ["./locks.js", "./index.js"]
 }
