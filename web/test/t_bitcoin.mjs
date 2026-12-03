@@ -61,17 +61,33 @@ const ws = await B.BtcWallet.fromMaster(zeros, "signet", { address: async () => 
 ok((await ws.key(0, 0)).address.startsWith("tb1q"), "signet addresses use tb1q");
 
 console.log("spending");
+const le = (v, n) => { const o = new Uint8Array(n); let x = BigInt(v); for (let i = 0; i < n; i++) { o[i] = Number(x & 255n); x >>= 8n; } return o; };
+const txs = new Map();
+let salt = 0;
+function fund(addr, value, vout = 0) {
+  const outs = [];
+  for (let i = 0; i <= vout; i++) {
+    const sc = i === vout ? B.outputScript(addr, "main") : B.unhex("0014" + "77".repeat(20));
+    outs.push(B.hex(le(i === vout ? value : 1000n, 8)) + B.hex(Uint8Array.of(sc.length)) + B.hex(sc));
+  }
+  const h = "02000000" + "01" + B.hex(le(++salt, 32)) + "00000000" + "00" + "ffffffff" + B.hex(Uint8Array.of(outs.length)) + outs.join("") + "00000000";
+  const t = B.readTx(B.unhex(h));
+  txs.set(t.txid, h);
+  return { txid: t.txid, vout, value };
+}
 const coins = new Map();
+let lieValue = null, hideFirst = false;
 const api = {
-  async address(a) { const l = coins.get(a) || []; return { funded: l.length ? 1 : 0, spent: a === exposedAddr ? 1 : 0, balance: l.reduce((s, x) => s + x.value, 0n) }; },
-  async utxos(a) { return coins.get(a) || []; },
+  async address(a) { const l = coins.get(a) || []; return { funded: l.length ? 1 : 0, spent: a === exposedAddr ? 1 : 0, balance: 0n }; },
+  async utxos(a) { let l = (coins.get(a) || []).map((c) => ({ ...c })); if (lieValue && l.length) l[0].value = lieValue; if (hideFirst) l = l.slice(1); return l; },
+  async txHex(t) { if (!txs.has(t)) throw new Error("unknown tx"); return txs.get(t); },
 };
 const w2 = await B.BtcWallet.fromMaster(zeros, "main", api);
 const r0 = (await w2.key(0, 0)).address, r1 = (await w2.key(0, 1)).address;
 const exposedAddr = (await w2.key(0, 2)).address;
-coins.set(r0, [{ txid: "11".repeat(32), vout: 0, value: 50000n }, { txid: "22".repeat(32), vout: 1, value: 30000n }]);
-coins.set(r1, [{ txid: "33".repeat(32), vout: 0, value: 400000n }]);
-coins.set(exposedAddr, [{ txid: "44".repeat(32), vout: 2, value: 10000n }]);
+coins.set(r0, [fund(r0, 50000n), fund(r0, 30000n, 1)]);
+coins.set(r1, [fund(r1, 400000n)]);
+coins.set(exposedAddr, [fund(exposedAddr, 10000n, 2)]);
 await w2.scan();
 ok(w2.balance() === 490000n, "balance adds every coin on every address");
 ok(w2.exposed().length === 1 && w2.exposed()[0].address === exposedAddr, "a coin on an address that already spent is flagged as exposed");
@@ -86,10 +102,41 @@ ok(p.change && p.change.startsWith("bc1q") && !w2.view.some((r) => r.branch === 
 ok(p.inputs.reduce((s, i) => s + i.value, 0n) === p.send + p.fee + p.outputs.slice(1).reduce((s, o) => s + o.value, 0n), "inputs equal payment plus change plus fee");
 const tx = B.signTx(p.inputs, p.outputs);
 ok(/^02000000000100?/.test(tx.hex) && tx.vsize > 100, `the signed transaction is segwit version 2 (${tx.vsize} vB)`);
+ok(B.readTx(B.unhex(tx.hex)).txid === tx.txid, "the transaction parser computes the same id as the signer, witness stripped");
 const sw = await w2.plan(dest, 0n, 10, true);
 ok(sw.outputs.length === 1 && sw.send + sw.fee === 490000n, "sweep sends everything with no change");
-await (async () => { try { await w2.plan(r0, 1000n, 5); ok(false, "self send refused"); } catch (e) { ok(/reuse/.test(e.message), "sending to one of the wallet's own addresses is refused"); } })();
-await (async () => { try { await w2.plan(dest, 10n, 5); ok(false, "dust refused"); } catch (e) { ok(/below/.test(e.message), "an amount below dust is refused"); } })();
+const rejects = async (f, re, m) => { try { await f(); ok(false, m + " (not refused)"); } catch (e) { ok(re.test(e.message), `${m}: ${e.message.slice(0, 90)}`); } };
+await rejects(() => w2.plan(r0, 1000n, 5), /reuse/, "sending to one of the wallet's own addresses is refused");
+await rejects(() => w2.plan(r0.toUpperCase(), 1000n, 5), /reuse/, "the same address in upper case is refused too");
+await rejects(() => w2.plan(dest, 10n, 5), /below/, "an amount below dust is refused");
+await rejects(() => w2.plan("1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2", 400n, 5), /below/, "dust follows the address type: 400 sats to a legacy address is refused");
+await rejects(() => w2.plan("bc1pfeessrawgf", 10000n, 5), /not supported/, "an anyone-can-spend anchor address is refused");
+await rejects(() => w2.plan(dest, 20000n, 2000), /fee rate/, "a fee rate far above normal is refused");
+lieValue = 5n;
+w2.verified.clear();
+await w2.scan();
+await rejects(() => w2.plan(dest, 1000n, 5), /misreported the amount/, "a server that lies about a coin's amount is caught against the real transaction before signing");
+lieValue = null;
+hideFirst = true;
+const hiding = await B.BtcWallet.fromMaster(zeros, "main", new B.Network([api, { ...api, utxos: async (a) => (coins.get(a) || []).map((c) => ({ ...c })) }]));
+hideFirst = true;
+await hiding.scan();
+ok(hiding.balance() === 490000n, "a coin one server hides is still found through the other");
+hideFirst = false;
+
+console.log("pending spends");
+const store = [];
+w2.onPending = (l) => { store.length = 0; store.push(...l); };
+await w2.scan();
+const pp = await w2.plan(dest, 20000n, 10);
+const signed = w2.sign(pp);
+ok(store.length === 1 && store[0].txid === signed.txid, "a signed spend is recorded before it is sent");
+await w2.scan();
+ok(w2.view.every((r) => r.coins.every((c) => !pp.inputs.some((i) => i.txid === c.txid && i.vout === c.vout))), "coins of a spend that is still waiting are not offered again");
+ok(w2.view.find((r) => r.address === pp.change).used && w2.fresh(1).address !== pp.change, "its change address is not handed out again");
+for (const i of pp.inputs) coins.set(i.address, (coins.get(i.address) || []).filter((c) => !(c.txid === i.txid && c.vout === i.vout)));
+await w2.scan();
+ok(store.length === 0, "once its coins are gone from the network the record is cleared");
 
 console.log("private sending");
 const seen = [];
@@ -98,16 +145,20 @@ globalThis.fetch = async (url, init) => {
   if (String(url).endsWith("/transactions")) return { ok: true, status: 200, json: async () => ({ status: "success", message: globalThis.__txid }) };
   return { ok: true, status: 200, json: async () => ({ transaction: { txid: globalThis.__txid, status: { confirmed: false } }, is_next_block: true }) };
 };
-const pp = await w2.plan(dest, 20000n, 10);
-globalThis.__txid = B.signTx(pp.inputs, pp.outputs).txid;
-const sent = await w2.send(pp, { private: true });
+coins.set(r1, [fund(r1, 400000n)]);
+await w2.scan();
+const p2 = await w2.plan(dest, 20000n, 10);
+globalThis.__txid = B.signTx(p2.inputs, p2.outputs).txid;
+const sent = await w2.send(p2, { private: true });
 const body = JSON.parse(seen[0].init.body);
 ok(sent.private && seen[0].url === "https://slipstream.mara.com/api/transactions" && Object.keys(body).join() === "tx_hex" && body.tx_hex === sent.hex, "a private send goes only to the miner service, with the raw transaction and nothing that identifies the user");
 const st = await new B.Slipstream().status(sent.txid);
 ok(st.known && !st.confirmed && st.nextBlock, "the status of a private send can be followed");
 globalThis.__txid = "ab".repeat(32);
-await (async () => { try { await w2.send(pp, { private: true }); ok(false, "wrong id refused"); } catch (e) { ok(/different transaction id/.test(e.message), "a miner service that reports another transaction id is not trusted"); } })();
-await (async () => { try { await ws.send(pp, { private: true }); ok(false, "signet private refused"); } catch (e) { ok(/mainnet only/.test(e.message), "private sending is refused off mainnet"); } })();
+await rejects(() => w2.broadcast(sent, { private: true }), /different transaction id/, "a miner service that reports another transaction id is not trusted");
+await rejects(() => ws.broadcast(sent, { private: true }), /mainnet only/, "private sending is refused off mainnet");
+w2.wipe();
+await rejects(() => w2.key(0, 99), /locked/, "after lock the wallet holds no keys");
 
 console.log(fail ? `${fail} FAILED, ${pass} passed` : `ALL ${pass} PASSED`);
 process.exit(fail ? 1 : 0);

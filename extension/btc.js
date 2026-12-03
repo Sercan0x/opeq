@@ -4,7 +4,8 @@ import { NET } from "./net.js";
 const $ = (id) => document.getElementById(id);
 const NETNAME = NET.mainnet ? "main" : "signet";
 const EXPLORER = NET.mainnet ? "https://mempool.space" : "https://mempool.space/signet";
-let ui = null, wallet = null, vault = null, loading = null, last = null;
+const FORGET_AFTER = 3 * 86400000;
+let ui = null, wallet = null, vault = null, loading = null;
 
 const hide = (id, on) => $(id).classList.toggle("hidden", on);
 export const fmt = (sats) => {
@@ -18,9 +19,18 @@ export function parseBtc(text) {
   return BigInt(w) * 100000000n + BigInt((f + "00000000").slice(0, 8));
 }
 
+const pendKey = (id) => `opeq:btc-pending:${NETNAME}:${id}`;
+function loadPending(id) {
+  try { const v = JSON.parse(localStorage.getItem(pendKey(id)) || "[]"); return Array.isArray(v) ? v : []; } catch { return []; }
+}
+function savePending(id, list) {
+  try { localStorage.setItem(pendKey(id), JSON.stringify(list)); } catch {}
+}
+
 export function close() {
-  wallet = null; vault = null; last = null;
-  if ($("b-bal")) { $("b-bal").textContent = "…"; $("b-addr").textContent = ""; hide("b-main", true); hide("b-exp", true); }
+  if (wallet) wallet.wipe();
+  wallet = null; vault = null;
+  if ($("bt-bal")) { $("bt-bal").textContent = "…"; $("bt-addr").textContent = ""; hide("bt-main", true); hide("bt-exp", true); hide("bt-pend", true); }
 }
 
 export async function open() {
@@ -29,102 +39,140 @@ export async function open() {
   if (wallet && vault === s.id) return refresh();
   if (loading) return loading;
   loading = (async () => {
-    hide("b-load", false);
-    $("b-load-text").textContent = "Deriving your Bitcoin keys from your words…";
+    hide("bt-load", false);
+    $("bt-load-text").textContent = "Deriving your Bitcoin keys from your words…";
     try {
-      wallet = await BtcWallet.fromMaster(s.master, NETNAME);
-      vault = s.id;
-    } finally { hide("b-load", true); }
+      const w = await BtcWallet.fromMaster(s.master, NETNAME);
+      const id = s.id;
+      w.setPending(loadPending(id));
+      w.onPending = (list) => savePending(id, list);
+      wallet = w; vault = id;
+    } finally { hide("bt-load", true); }
     await refresh();
   })();
   try { await loading; } finally { loading = null; }
 }
 
+function paintPending() {
+  const list = wallet ? wallet.pending : [];
+  hide("bt-pend", !list.length);
+  if (list.length) $("bt-pend-text").textContent = list.length === 1 ? "One spend is waiting for a block. Its coins stay reserved until it is mined." : `${list.length} spends are waiting for a block. Their coins stay reserved until they are mined.`;
+}
+
 async function refresh() {
   if (!wallet) return;
-  $("b-state").textContent = "checking";
-  hide("b-load", false);
-  try { await wallet.scan((n) => { $("b-load-text").textContent = `Checking your Bitcoin addresses… ${n}`; }); }
-  finally { hide("b-load", true); }
-  $("b-bal").textContent = fmt(wallet.balance());
+  $("bt-state").textContent = "checking";
+  hide("bt-load", false);
+  try { await wallet.scan((n) => { $("bt-load-text").textContent = `Checking your Bitcoin addresses… ${n}`; }); }
+  finally { hide("bt-load", true); }
+  $("bt-bal").textContent = fmt(wallet.balance());
   const recv = wallet.receiveAddress();
-  $("b-addr").textContent = recv;
-  $("b-explorer").href = `${EXPLORER}/address/${recv}`;
+  $("bt-addr").textContent = recv;
+  $("bt-explorer").href = `${EXPLORER}/address/${recv}`;
   const risky = wallet.exposed();
-  $("b-exp-text").textContent = risky.length
+  $("bt-exp-text").textContent = risky.length
     ? `${fmt(risky.reduce((n, r) => n + r.balance, 0n))} BTC sits on ${risky.length === 1 ? "an address whose key is" : `${risky.length} addresses whose keys are`} already public, because coins were sent there after it spent. A quantum computer could take it. Move it to a fresh address now.`
     : "";
-  hide("b-exp", !risky.length);
-  $("b-state").textContent = risky.length ? "exposed" : "safe";
-  hide("b-main", false);
+  hide("bt-exp", !risky.length);
+  $("bt-state").textContent = risky.length ? "exposed" : "safe";
+  hide("bt-main", false);
+  paintPending();
 }
 
-async function feeRate() {
-  const r = await wallet.api.feeRate();
-  return Math.max(1, Math.ceil(r));
+async function fresh() {
+  if (!wallet) await open();
+  if (!wallet) throw new Error("unlock the wallet first");
+  if (!wallet.scannedAt || Date.now() - wallet.scannedAt > 30000) await refresh();
 }
 
-function shown(tx, hidden) {
-  last = { txid: tx.txid, hidden };
-  $("b-last-text").textContent = hidden ? "Sent privately to a miner. It stays hidden until that miner finds a block, which can take a few hours." : "Sent to the network.";
-  $("b-last-link").href = `${EXPLORER}/tx/${tx.txid}`;
-  hide("b-last", false);
-  hide("b-track", !hidden);
+const tag = () => ({ tag: NET.mainnet ? "Bitcoin mainnet, real funds" : "Bitcoin signet, test funds" });
+
+async function deliver(plan, hidden, label) {
+  const tx = wallet.sign(plan);
+  try { return await wallet.broadcast(tx, { private: hidden }); }
+  catch (e) {
+    if (!hidden) { if (/refused/.test(e.message)) wallet.forget(tx.txid); throw e; }
+    const pub = await ui.ask({ ...tag(), title: "Private sending did not go through", rows: [["Reason", e.message]],
+      notes: [{ text: "You can send the same signed transaction to the public network instead. Your public key will then be visible while it waits for a block, usually a few minutes.", warn: true }] }, "Send publicly");
+    if (!pub) { ui.log(`bitcoin ${label}: private sending failed, nothing sent publicly: ${tx.txid}`, "err"); throw new Error("not sent. The signed transaction stays reserved until you check its status"); }
+    try { return await wallet.broadcast(tx, { private: false }); }
+    catch (x) { if (/refused/.test(x.message)) wallet.forget(tx.txid); throw x; }
+  }
+}
+
+function shown(tx) {
+  $("bt-last-text").textContent = tx.private ? "Sent privately to a miner. It stays hidden until that miner finds a block, which can take a few hours." : "Sent to the network.";
+  $("bt-last-link").href = `${EXPLORER}/tx/${tx.txid}`;
+  hide("bt-last", false);
+}
+
+function feeNote(plan) {
+  return plan.fee * 20n > plan.send ? [{ text: `The network fee is more than 5% of the amount (${fmt(plan.fee)} BTC). Consider sending more at once, or waiting for lower fees.`, warn: true }] : [];
 }
 
 async function sendFlow() {
-  const to = $("b-to").value.trim();
-  const all = $("b-max").checked;
-  const amount = all ? 0n : parseBtc($("b-amt").value);
-  const hidden = NET.mainnet && $("b-private").checked;
-  const rate = await feeRate();
-  if (!wallet.scannedAt || Date.now() - wallet.scannedAt > 30000) await wallet.scan();
+  const to = $("bt-to").value.trim();
+  const all = $("bt-max").checked;
+  const amount = all ? 0n : parseBtc($("bt-amt").value);
+  const hidden = NET.mainnet && $("bt-private").checked;
+  await fresh();
+  const rate = await wallet.api.feeRate();
   const plan = await wallet.plan(to, amount, rate, all);
   const rows = [["To", to, true], ["Amount", `${fmt(plan.send)} BTC`], ["Network fee", `${fmt(plan.fee)} BTC (${rate} sat/vB)`]];
   if (plan.change) rows.push(["Change to a fresh address", plan.change, true]);
   const notes = [
     { text: `This empties ${plan.touched.length === 1 ? "one address" : `${plan.touched.length} addresses`} completely, so no coin is left behind a key that this spend makes public.` },
     hidden ? { text: "Sent privately to the MARA mining pool, not to the public network. Nobody sees your public key until the block is mined. It can take a few hours." } : { text: "Sent to the public network. Your public key is visible while the transaction waits for a block." },
+    ...feeNote(plan),
   ];
-  if (!(await ui.ask({ tag: NET.mainnet ? "Bitcoin mainnet, real funds" : "Bitcoin signet, test funds", title: `Send ${fmt(plan.send)} BTC`, rows, notes }, "Send"))) return;
-  const tx = await wallet.send(plan, { private: hidden });
-  ui.log(`bitcoin ${hidden ? "private " : ""}send ${fmt(plan.send)} BTC to ${to}: ${tx.txid}`, "ok");
-  $("b-ok").textContent = hidden ? "sent privately to a miner" : "sent";
-  $("b-amt").value = ""; $("b-to").value = ""; $("b-max").checked = false;
-  shown(tx, hidden);
+  if (!(await ui.ask({ ...tag(), title: `Send ${fmt(plan.send)} BTC`, rows, notes }, "Send"))) return;
+  const tx = await deliver(plan, hidden, "send");
+  ui.log(`bitcoin ${tx.private ? "private " : ""}send ${fmt(plan.send)} BTC to ${to}: ${tx.txid}`, "ok");
+  $("bt-ok").textContent = tx.private ? "sent privately to a miner" : "sent";
+  $("bt-amt").value = ""; $("bt-to").value = ""; $("bt-max").checked = false; $("bt-amt").disabled = false;
+  shown(tx);
   await refresh();
 }
 
 async function secureFlow() {
-  const rate = await feeRate();
-  if (!wallet.scannedAt || Date.now() - wallet.scannedAt > 30000) await wallet.scan();
+  await fresh();
+  const rate = await wallet.api.feeRate();
   const plan = await wallet.securePlan(rate);
   const hidden = NET.mainnet;
-  if (!(await ui.ask({ tag: NET.mainnet ? "Bitcoin mainnet, real funds" : "Bitcoin signet, test funds", title: "Move exposed bitcoin to a fresh address",
+  if (!(await ui.ask({ ...tag(), title: "Move exposed bitcoin to a fresh address",
     rows: [["Amount", `${fmt(plan.send)} BTC`], ["To your fresh address", plan.to, true], ["Network fee", `${fmt(plan.fee)} BTC (${rate} sat/vB)`]],
-    notes: [{ text: hidden ? "Sent privately to a miner so the exposed key is not raced in the public network." : "On the test network this goes to the public network." }] }, "Move"))) return;
-  const tx = await wallet.send(plan, { private: hidden });
+    notes: [{ text: hidden ? "Sent privately to a miner so the exposed key is not raced in the public network." : "On the test network this goes to the public network." }, ...feeNote(plan)] }, "Move"))) return;
+  const tx = await deliver(plan, hidden, "move");
   ui.log(`bitcoin moved ${fmt(plan.send)} BTC off exposed addresses: ${tx.txid}`, "ok");
-  $("b-ok").textContent = "moved to a fresh address";
-  shown(tx, hidden);
+  $("bt-ok").textContent = "moved to a fresh address";
+  shown(tx);
   await refresh();
 }
 
-async function track() {
-  if (!last || !last.hidden) return;
-  const st = await new Slipstream().status(last.txid);
-  $("b-ok").textContent = !st.known ? "the miner does not report this transaction yet" : st.confirmed ? `mined in block ${st.height}` : st.nextBlock ? "waiting, in the miner's next block template" : "waiting for the miner to find a block";
+async function checkPending() {
+  if (!wallet || !wallet.pending.length) return;
+  const lines = [];
+  for (const p of wallet.pending.slice()) {
+    let st = await wallet.api.status(p.txid).catch(() => ({ known: false }));
+    if (!st.known && NET.mainnet) st = await new Slipstream().status(p.txid).catch(() => ({ known: false }));
+    if (st.known) { lines.push(st.confirmed ? `${p.txid.slice(0, 10)}… is mined` : `${p.txid.slice(0, 10)}… is waiting${st.nextBlock ? " in the miner's next block" : ""}`); continue; }
+    if (Date.now() - Number(p.at || 0) > FORGET_AFTER) { wallet.forget(p.txid); lines.push(`${p.txid.slice(0, 10)}… was never seen by the network or the miner and is released`); }
+    else lines.push(`${p.txid.slice(0, 10)}… is not seen yet; its coins are released after three days if it never appears`);
+  }
+  $("bt-ok").textContent = lines.join(". ");
+  await refresh();
 }
 
 export function init(u) {
   ui = u;
   if (!$("btc-view")) return;
-  $("b-to").placeholder = `${NETWORKS[NETNAME].hrp}1…`;
-  hide("b-private-row", !NET.mainnet);
-  $("b-copy").addEventListener("click", (e) => ui.copyTo(e.currentTarget, $("b-addr").textContent, "Bitcoin address copied"));
-  $("b-refresh").addEventListener("click", () => ui.guard("b-err", null, refresh));
-  $("b-send-go").addEventListener("click", () => ui.guard("b-err", "b-ok", sendFlow));
-  $("b-exp-go").addEventListener("click", () => ui.guard("b-err", "b-ok", secureFlow));
-  $("b-track").addEventListener("click", () => ui.guard("b-err", null, track));
-  $("b-max").addEventListener("change", () => { $("b-amt").disabled = $("b-max").checked; });
+  $("bt-to").placeholder = `${NETWORKS[NETNAME].hrp}1…`;
+  hide("bt-private-row", !NET.mainnet);
+  $("bt-copy").addEventListener("click", (e) => ui.copyTo(e.currentTarget, $("bt-addr").textContent, "Bitcoin address copied"));
+  $("bt-refresh").addEventListener("click", () => ui.guard("bt-err", null, refresh));
+  $("bt-send-go").addEventListener("click", () => ui.guard("bt-err", "bt-ok", sendFlow));
+  $("bt-exp-go").addEventListener("click", () => ui.guard("bt-err", "bt-ok", secureFlow));
+  $("bt-pend-check").addEventListener("click", () => ui.guard("bt-err", "bt-ok", checkPending));
+  $("bt-track").addEventListener("click", () => ui.guard("bt-err", "bt-ok", checkPending));
+  $("bt-max").addEventListener("change", () => { $("bt-amt").disabled = $("bt-max").checked; });
 }

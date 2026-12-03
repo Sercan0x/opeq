@@ -18,6 +18,7 @@ Every Solana wallet today is protected by Ed25519. A large enough quantum comput
 The wallet runs as a Chrome extension, from a USB stick on Windows, and soon on Android. It offers:
 
 - **Solana and five EVM networks** from the same 24 words: Ethereum, Base, Arbitrum, Robinhood Chain and Elysium. See [EVM accounts](#evm-accounts).
+- **Bitcoin (beta)** from the same 24 words, with one-time addresses that keep public keys off the chain and spends sent privately to a miner. This hides keys from a quantum attacker; it is not post-quantum cryptography. See [Bitcoin](#bitcoin-beta).
 - **Swaps** through Jupiter on Solana and Uniswap on EVM, each checked and simulated before signing, and a **bridge** between Solana and the EVM networks through Relay.
 - **Multisig** vaults where every approval is a quantum-resistant signature, and a **lock for existing Safe and Squads multisigs** that makes an OPEQ approval required.
 - **AI agents** that pay for services over x402 from the wallet, up to an allowance the token program enforces on chain.
@@ -45,7 +46,7 @@ The Solana account itself:
 Install the mainnet wallet from the [Chrome Web Store](https://chromewebstore.google.com/detail/opeq-wallet/ppddghgloaomicpgkpodjenaogmhhijj), or build the extension yourself and load `build/extension-mainnet` with *Load unpacked* on `chrome://extensions`. A mainnet build checks the program, its governance and the admin vault on chain:
 
 ```
-python3 build_extension.py --net mainnet --version 1.9.2 \
+python3 build_extension.py --net mainnet --version 1.10.0 \
   --program HL598vrersxS5AUUV6NyzHgpSyK31xAmqMsqUhxzeKm8 \
   --authority 6KX8M2fwCGyMTFodAL2HE1gbhwM5vYzfia2rsjhuHPU8 \
   --gov 2UpwhLHUUS1Uqij7KVdXxLRWjt8yCssdFjB2QG4saRAj \
@@ -54,7 +55,7 @@ python3 build_extension.py --net mainnet --version 1.9.2 \
   --rpc https://api.mainnet-beta.solana.com
 ```
 
-The build is reproducible: with `--rpc https://rpc.opeq.io` instead, `build/extension-mainnet` matches the package submitted to the store for the same version file for file. To compare it with your own install, Chrome keeps the store copy in its profile folder under `Extensions/ppddghgloaomicpgkpodjenaogmhhijj/1.9.2_0` (on Windows `%LOCALAPPDATA%\Google\Chrome\User Data\Default\Extensions\...`). The store adds its own `_metadata` signature folder, adds store fields such as `update_url` to `manifest.json`, and re-encodes the icon images, so leave those out:
+The build is reproducible: with `--rpc https://rpc.opeq.io` instead, `build/extension-mainnet` matches the package submitted to the store for the same version file for file. To compare it with your own install, Chrome keeps the store copy in its profile folder under `Extensions/ppddghgloaomicpgkpodjenaogmhhijj/1.10.0_0` (on Windows `%LOCALAPPDATA%\Google\Chrome\User Data\Default\Extensions\...`). The store adds its own `_metadata` signature folder, adds store fields such as `update_url` to `manifest.json`, and re-encodes the icon images, so leave those out:
 
 ```
 diff -r --exclude=_metadata --exclude=manifest.json --exclude=icons build/extension-mainnet <installed folder>
@@ -183,6 +184,19 @@ On Ethereum, Base, Arbitrum, Robinhood Chain and Elysium the wallet is a smart-c
 - **Gas:** a secp256k1 gas key derived from the same 24 words pays gas only and has no power over the account. A send costs about 170,000 to 200,000 gas.
 - **Lying RPC:** the wallet reads account state from two independent sources and refuses to sign when they disagree.
 - The contracts are immutable and have no owner.
+
+## Bitcoin (beta)
+
+Bitcoin cannot check a hash-based signature today, so OPEQ cannot give a Bitcoin address the protection its Solana and EVM accounts have. A quantum computer needs a public key to forge a Bitcoin signature, so the wallet makes sure no key it uses is ever on the chain while coins sit behind it. `web/lib/bitcoin.js` (`extension/btc.js` for the screen):
+
+- Keys come from the same 24 words through the standard BIP39 seed, on a fully hardened path: `m/84'/0'/0'/0'/i'` for receiving and `m/84'/0'/0'/1'/i'` for change (`1'` instead of the second `0'` on signet). One revealed key gives nothing about the others. The descriptor `wpkh(xprv/84h/0h/0h/0h/*h)` (and `/1h/*h`) opens the same wallet in Bitcoin Core.
+- Only native segwit P2WPKH (`bc1q`) addresses, which show a hash of the key. Never Taproot, whose address is the key itself.
+- Each address receives once. A spend takes every coin on every address it touches, so no coin is left behind a key that the spend made public, and change goes to a fresh address on the change branch, which is never shown for receiving.
+- Coins that land on an address that already spent are flagged as exposed and moved first, or with one tap to a fresh address.
+- On mainnet spends go privately to the MARA pool through Slipstream by default, so the key is not in the public mempool before the transaction is in a block. This trusts that pool not to attack, and it is slower: the pool finds a block every few hours. Plain broadcast to mempool.space is the other choice.
+- Coin and fee data come from mempool.space, with blockstream.info as the fallback. Every signature commits to the amount it spends, so a server that lies about a coin makes the transaction invalid, not a different payment.
+
+Tests: `web/test/t_bitcoin.mjs` (RIPEMD-160, BIP173, BIP350, BIP32, BIP39 and BIP143 vectors, the spending rules) and `web/test/e2e_btc_signet.mjs` (a real spend on signet).
 
 ## Multisig (beta)
 

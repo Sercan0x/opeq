@@ -11,6 +11,13 @@ export const NETWORKS = {
 };
 export const GAP = [10, 5];
 export const DUST = 294n;
+export const MAX_FEE_RATE = 500;
+export function dustFor(script) {
+  if (script[0] === 0x76) return 546n;
+  if (script[0] === 0xa9) return 540n;
+  if (script[0] === 0 && script.length === 22) return 294n;
+  return 330n;
+}
 export const SEQUENCE = 0xfffffffd;
 
 const RL = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 7, 4, 13, 1, 10, 6, 15, 3, 12, 0, 9, 5, 2, 14, 11, 8, 3, 10, 14, 4, 9, 15, 8, 1, 2, 7, 0, 6, 13, 11, 5, 12, 1, 9, 11, 10, 0, 8, 12, 4, 13, 3, 7, 15, 14, 5, 6, 2, 4, 0, 5, 9, 7, 12, 2, 10, 14, 1, 3, 8, 11, 6, 15, 13];
@@ -119,8 +126,10 @@ function b58check(s) {
 
 export function outputScript(addr, net) {
   const n = NETWORKS[net];
+  if (typeof addr !== "string") throw new Error("that is not a Bitcoin address");
   if (addr.toLowerCase().startsWith(n.hrp + "1")) {
     const { version, program } = segwitDecode(n.hrp, addr);
+    if (!((version === 0 && (program.length === 20 || program.length === 32)) || (version === 1 && program.length === 32))) throw new Error("this kind of Bitcoin address is not supported, because coins sent to it may be spendable by anyone");
     return concat(Uint8Array.of(version ? 0x50 + version : 0, program.length), program);
   }
   const b = b58check(addr);
@@ -208,27 +217,59 @@ export function signTx(inputs, outputs) {
   return { hex: hex(raw), txid: hex(dsha(stripped).reverse()), vsize: Math.ceil(weight / 4) };
 }
 
+function readTx(bytes) {
+  let p = 0;
+  const rd = (n) => { if (p + n > bytes.length) throw new Error("truncated transaction"); const out = bytes.subarray(p, p + n); p += n; return out; };
+  const vi = () => {
+    const f = rd(1)[0];
+    if (f < 0xfd) return f;
+    if (f === 0xfd) { const x = rd(2); return x[0] | (x[1] << 8); }
+    if (f === 0xfe) { const x = rd(4); return (x[0] | (x[1] << 8) | (x[2] << 16)) + x[3] * 2 ** 24; }
+    throw new Error("transaction too large");
+  };
+  const version = rd(4);
+  let segwit = false;
+  if (bytes[p] === 0 && bytes[p + 1] === 1) { segwit = true; p += 2; }
+  const start = p;
+  const nin = vi();
+  if (!nin) throw new Error("transaction without inputs");
+  for (let i = 0; i < nin; i++) { rd(36); rd(vi()); rd(4); }
+  const nout = vi();
+  const outs = [];
+  for (let i = 0; i < nout; i++) {
+    const v = rd(8);
+    let value = 0n;
+    for (let k = 7; k >= 0; k--) value = (value << 8n) | BigInt(v[k]);
+    outs.push({ value, script: rd(vi()).slice() });
+  }
+  const end = p;
+  if (segwit) for (let i = 0; i < nin; i++) { const n = vi(); for (let k = 0; k < n; k++) rd(vi()); }
+  const lock = rd(4);
+  if (p !== bytes.length) throw new Error("trailing bytes after the transaction");
+  return { txid: hex(dsha(concat(version, bytes.subarray(start, end), lock)).reverse()), outs };
+}
+export { readTx };
+
+const scrub = (t) => String(t).replace(/(https?:\/\/|www\.)\S*/gi, "[link removed]").slice(0, 200);
+
 export class Esplora {
-  constructor(bases, pace = 300) {
-    this.bases = (Array.isArray(bases) ? bases : [bases]).map((b) => b.replace(/\/$/, ""));
-    this.base = this.bases[0];
-    this.at = 0;
+  constructor(base, pace = 300) {
+    this.base = base.replace(/\/$/, "");
     this.pace = pace;
   }
-  async get(path) {
+  async raw(path) {
     let last = "could not reach the Bitcoin network service";
-    for (let attempt = 0; attempt < 6; attempt++) {
-      const base = this.bases[this.at % this.bases.length];
+    for (let attempt = 0; attempt < 4; attempt++) {
       let r = null;
-      try { r = await fetch(base + path, { signal: AbortSignal.timeout(15000) }); } catch { r = null; }
-      if (r && r.ok) return r.json();
+      try { r = await fetch(this.base + path, { signal: AbortSignal.timeout(15000) }); } catch { r = null; }
+      if (r && r.ok) return r;
       if (r && r.status !== 429 && r.status < 500) throw new Error(`the Bitcoin network service answered ${r.status}`);
       last = r ? `the Bitcoin network service answered ${r.status}` : last;
-      this.at++;
       await new Promise((res) => setTimeout(res, 800 * (attempt + 1)));
     }
     throw new Error(`${last}; try again in a minute`);
   }
+  async get(path) { return (await this.raw(path)).json(); }
   async address(a) {
     const j = await this.get(`/address/${a}`);
     const s = (x) => ({ funded: Number(x.funded_txo_count) || 0, spent: Number(x.spent_txo_count) || 0, in: BigInt(x.funded_txo_sum || 0), out: BigInt(x.spent_txo_sum || 0) });
@@ -237,25 +278,76 @@ export class Esplora {
   }
   async utxos(a) {
     const list = await this.get(`/address/${a}/utxo`);
-    if (!Array.isArray(list)) throw new Error("the Bitcoin network service returned a malformed coin list");
+    if (!Array.isArray(list) || list.length > 500) throw new Error("the Bitcoin network service returned a malformed coin list");
     return list.map((u) => {
-      if (!/^[0-9a-f]{64}$/.test(u.txid) || !Number.isInteger(u.vout) || u.vout < 0 || !Number.isSafeInteger(u.value) || u.value <= 0) throw new Error("the Bitcoin network service returned a malformed coin");
+      if (!u || !/^[0-9a-f]{64}$/.test(u.txid) || !Number.isInteger(u.vout) || u.vout < 0 || !Number.isSafeInteger(u.value) || u.value <= 0) throw new Error("the Bitcoin network service returned a malformed coin");
       return { txid: u.txid, vout: u.vout, value: BigInt(u.value), confirmed: !!(u.status && u.status.confirmed) };
     });
   }
+  async txHex(txid) {
+    const t = (await (await this.raw(`/tx/${txid}/hex`)).text()).trim();
+    if (!/^([0-9a-f]{2}){60,400000}$/.test(t)) throw new Error("the Bitcoin network service returned a malformed transaction");
+    return t;
+  }
   async feeRate() {
-    const ok = (v) => Number.isFinite(v) && v >= 1 && v <= 2000;
+    const ok = (v) => Number.isFinite(v) && v >= 1;
     try { const j = await this.get("/v1/fees/recommended"); if (ok(Number(j.halfHourFee))) return Number(j.halfHourFee); } catch {}
-    try { const j = await this.get("/fee-estimates"); if (ok(Number(j["3"]))) return Number(j["3"]); } catch {}
-    throw new Error("could not get a fee rate from the Bitcoin network service; try again in a minute");
+    const j = await this.get("/fee-estimates");
+    if (ok(Number(j["3"]))) return Number(j["3"]);
+    throw new Error("no fee estimate");
   }
   async broadcast(txhex) {
     let r;
-    try { r = await fetch(this.bases[this.at % this.bases.length] + "/tx", { method: "POST", body: txhex, signal: AbortSignal.timeout(20000) }); } catch { throw new Error("could not reach the Bitcoin network service to send"); }
-    const text = (await r.text()).slice(0, 300);
-    if (!r.ok) throw new Error(`the network refused the transaction: ${text}`);
-    if (!/^[0-9a-f]{64}$/.test(text.trim())) throw new Error("the network service returned an unexpected answer");
-    return text.trim();
+    try { r = await fetch(this.base + "/tx", { method: "POST", body: txhex, signal: AbortSignal.timeout(20000) }); } catch { throw new Error("could not reach the Bitcoin network service to send"); }
+    const text = (await r.text()).trim();
+    if (!r.ok) throw new Error(`the network refused the transaction: ${scrub(text)}`);
+    if (!/^[0-9a-f]{64}$/.test(text)) throw new Error("the network service returned an unexpected answer");
+    return text;
+  }
+}
+
+export class Network {
+  constructor(bases, pace = 300) {
+    this.list = bases.map((b) => (typeof b === "string" ? new Esplora(b, 0) : b));
+    this.pace = pace;
+  }
+  async both(fn) {
+    const r = await Promise.allSettled(this.list.map(fn));
+    const ok = r.filter((x) => x.status === "fulfilled").map((x) => x.value);
+    if (!ok.length) throw r[0].reason;
+    return ok;
+  }
+  async address(a) {
+    const all = await this.both((e) => e.address(a));
+    return { funded: Math.max(...all.map((x) => x.funded)), spent: Math.max(...all.map((x) => x.spent)), balance: all[0].balance };
+  }
+  async utxos(a) {
+    const all = await this.both((e) => e.utxos(a));
+    const seen = new Map();
+    for (const list of all) for (const c of list) {
+      const k = `${c.txid}:${c.vout}`;
+      const prev = seen.get(k);
+      if (!prev || c.value > prev.value) seen.set(k, c);
+    }
+    return [...seen.values()];
+  }
+  async txHex(txid) {
+    let err = null;
+    for (const e of this.list) { try { return await e.txHex(txid); } catch (x) { err = x; } }
+    throw err;
+  }
+  async feeRate() {
+    const all = await this.both((e) => e.feeRate()).catch(() => { throw new Error("could not get a fee rate from the Bitcoin network; try again in a minute"); });
+    return Math.min(Math.ceil(Math.min(...all)), MAX_FEE_RATE);
+  }
+  async broadcast(txhex) {
+    let err = null;
+    for (const e of this.list) { try { return await e.broadcast(txhex); } catch (x) { err = x; if (/refused the transaction/.test(x.message)) throw x; } }
+    throw err;
+  }
+  async status(txid) {
+    for (const e of this.list) { try { const j = await e.get(`/tx/${txid}/status`); return { known: true, confirmed: j.confirmed === true }; } catch {} }
+    return { known: false };
   }
 }
 
@@ -270,7 +362,7 @@ export class Slipstream {
     catch { throw new Error("could not reach the private miner service"); }
     let j = null;
     try { j = await r.json(); } catch { j = null; }
-    if (!r.ok || !j || j.status !== "success") throw new Error(`the private miner service refused the transaction: ${String((j && j.message) || r.status).replace(/(https?:\/\/|www\.)\S*/gi, "[link removed]").slice(0, 200)}`);
+    if (!r.ok || !j || j.status !== "success") throw new Error(`the private miner service refused the transaction: ${scrub((j && j.message) || r.status)}`);
     if (String(j.message).trim() !== txid) throw new Error("the private miner service reported a different transaction id");
     return txid;
   }
@@ -291,19 +383,38 @@ export class BtcWallet {
     const seed = await bip39Seed(toWords(master).join(" "));
     let node = await masterNode(seed);
     seed.fill(0);
-    for (const i of [84, NETWORKS[net].coin, 0]) node = await hardened(node, i);
+    for (const i of [84, NETWORKS[net].coin, 0]) { const next = await hardened(node, i); node.chain.fill(0); node = next; }
     const w = new BtcWallet();
     w.net = net;
-    w.api = api || new Esplora(NETWORKS[net].api);
+    w.api = api || new Network(NETWORKS[net].api);
     w.branches = [await hardened(node, 0), await hardened(node, 1)];
+    node.chain.fill(0);
     w.cache = new Map();
+    w.verified = new Map();
+    w.pending = [];
+    w.onPending = null;
     return w;
   }
 
+  wipe() {
+    if (this.branches) for (const b of this.branches) b.chain.fill(0);
+    this.branches = null;
+    if (this.cache) this.cache.clear();
+    this.view = null;
+  }
+
+  setPending(list) {
+    this.pending = Array.isArray(list) ? list.filter((p) => p && /^[0-9a-f]{64}$/.test(p.txid) && Array.isArray(p.inputs)) : [];
+  }
+
+  savePending() { if (this.onPending) this.onPending(this.pending.slice()); }
+
   async key(branch, index) {
+    if (!this.branches) throw new Error("the wallet locked");
     const k = `${branch}/${index}`;
     if (!this.cache.has(k)) {
       const child = await hardened(this.branches[branch], index);
+      child.chain.fill(0);
       const pub = compressed(child.key);
       this.cache.set(k, { branch, index, key: child.key, address: segwitEncode(NETWORKS[this.net].hrp, 0, hash160(pub)) });
     }
@@ -313,23 +424,33 @@ export class BtcWallet {
   async scan(progress) {
     const out = [];
     const BATCH = 3;
+    const pendingChange = new Set(this.pending.map((p) => p.change).filter(Boolean));
     for (const branch of [0, 1]) {
       let empty = 0;
       for (let i = 0; empty < GAP[branch] && i < 10000; i += BATCH) {
         const keys = await Promise.all(Array.from({ length: BATCH }, (_, j) => this.key(branch, i + j)));
         const stats = await Promise.all(keys.map((k) => this.api.address(k.address)));
         keys.forEach((k, j) => {
-          const st = stats[j], used = st.funded > 0;
-          if (empty < GAP[branch]) { empty = used ? 0 : empty + 1; out.push({ branch, index: i + j, address: k.address, ...st, used, exposed: st.spent > 0 && st.balance > 0n }); }
+          const st = stats[j], used = st.funded > 0 || pendingChange.has(k.address);
+          if (empty < GAP[branch]) { empty = used ? 0 : empty + 1; out.push({ branch, index: i + j, address: k.address, funded: st.funded, spent: st.spent, used, coins: [], balance: 0n, exposed: false }); }
         });
         if (progress) progress(out.length);
         if (this.api.pace) await new Promise((res) => setTimeout(res, this.api.pace));
       }
     }
-    for (const r of out.filter((x) => x.balance > 0n || (x.funded > x.spent))) {
-      const coins = await this.api.utxos(r.address);
-      r.coins = coins;
-      r.balance = coins.reduce((n, c) => n + c.value, 0n);
+    const live = new Set();
+    for (const r of out.filter((x) => x.funded > 0)) {
+      r.coins = await this.api.utxos(r.address);
+      for (const c of r.coins) live.add(`${c.txid}:${c.vout}`);
+      if (this.api.pace) await new Promise((res) => setTimeout(res, this.api.pace));
+    }
+    const before = this.pending.length;
+    this.pending = this.pending.filter((p) => p.inputs.some((o) => live.has(o)));
+    if (this.pending.length !== before) this.savePending();
+    const spent = new Set(this.pending.flatMap((p) => p.inputs));
+    for (const r of out) {
+      r.coins = r.coins.filter((c) => !spent.has(`${c.txid}:${c.vout}`));
+      r.balance = r.coins.reduce((n, c) => n + c.value, 0n);
       r.exposed = r.spent > 0 && r.balance > 0n;
     }
     this.view = out;
@@ -348,7 +469,7 @@ export class BtcWallet {
 
   balance() {
     if (!this.view) throw new Error("scan the wallet first");
-    return this.view.reduce((s, r) => s + (r.balance > 0n ? r.balance : 0n), 0n);
+    return this.view.reduce((s, r) => s + r.balance, 0n);
   }
 
   exposed() {
@@ -356,57 +477,91 @@ export class BtcWallet {
     return this.view.filter((r) => r.exposed);
   }
 
+  async verifyCoin(c, address) {
+    const k = `${c.txid}:${c.vout}`;
+    if (!this.verified.has(k)) {
+      const tx = readTx(unhex(await this.api.txHex(c.txid)));
+      if (tx.txid !== c.txid) throw new Error("the Bitcoin network service returned the wrong transaction for one of your coins");
+      const out = tx.outs[c.vout];
+      if (!out) throw new Error("the Bitcoin network service reported a coin that does not exist");
+      this.verified.set(k, out);
+    }
+    const out = this.verified.get(k);
+    if (hex(out.script) !== hex(outputScript(address, this.net))) throw new Error("one of the reported coins does not belong to this wallet's address");
+    if (out.value !== c.value) throw new Error("the Bitcoin network service misreported the amount of one of your coins, so nothing was signed");
+  }
+
+  async checked(inputs) {
+    for (const i of inputs) await this.verifyCoin(i, i.address);
+    return inputs;
+  }
+
+  ownScripts() {
+    return new Set([...this.view.map((r) => r.address), ...this.pending.map((p) => p.change).filter(Boolean)].map((a) => hex(outputScript(a, this.net))));
+  }
+
   async plan(to, amount, feeRate, sweep = false) {
     if (!this.view) throw new Error("scan the wallet first");
-    const script = outputScript(to, this.net);
-    const mine = new Set(this.view.map((r) => r.address));
-    if (mine.has(to)) throw new Error("sending to one of this wallet's own addresses would reuse it; use a fresh address");
-    if (!Number.isFinite(feeRate) || feeRate < 1 || feeRate > 2000) throw new Error("fee rate must be 1 to 2000 sat/vB");
-    const holders = this.view.filter((r) => r.balance > 0n).sort((a, b) => (b.exposed - a.exposed) || (b.balance > a.balance ? 1 : -1));
+    const script = outputScript(to.trim(), this.net);
+    if (this.ownScripts().has(hex(script))) throw new Error("sending to one of this wallet's own addresses would reuse it; use a fresh address");
+    if (!Number.isFinite(feeRate) || feeRate < 1 || feeRate > MAX_FEE_RATE) throw new Error(`fee rate must be 1 to ${MAX_FEE_RATE} sat/vB`);
+    const holders = this.view.filter((r) => r.balance > 0n).sort((a, b) => (b.exposed - a.exposed) || (b.balance > a.balance ? 1 : b.balance < a.balance ? -1 : 0));
     const change = this.fresh(1);
     const picked = [];
-    let total = 0n, inputsV = 0;
+    let total = 0n;
     const vsize = (n, withChange) => Math.ceil(10.5 + n * 68 + outputVbytes(script) + (withChange ? 31 : 0));
     for (const h of holders) {
-      const coins = h.coins || await this.api.utxos(h.address);
       const k = await this.key(h.branch, h.index);
-      for (const c of coins) { picked.push({ ...c, key: k.key, address: h.address }); total += c.value; inputsV++; }
-      if (!sweep && total >= amount + BigInt(Math.ceil(vsize(inputsV, true) * feeRate))) break;
+      for (const c of h.coins) { picked.push({ ...c, key: k.key, address: h.address }); total += c.value; }
+      if (!sweep && total >= BigInt(amount) + BigInt(Math.ceil(vsize(picked.length, true) * feeRate))) break;
     }
     if (!picked.length) throw new Error("this wallet holds no bitcoin");
+    await this.checked(picked);
     const fee = (withChange) => BigInt(Math.ceil(vsize(picked.length, withChange) * feeRate));
-    let send = sweep ? total - fee(false) : BigInt(amount);
-    if (send < DUST) throw new Error("the amount is below what the Bitcoin network relays");
+    const send = sweep ? total - fee(false) : BigInt(amount);
+    if (send < dustFor(script)) throw new Error("the amount is below what the Bitcoin network relays to this kind of address");
     let rest = total - send - fee(true);
     const outputs = [{ value: send, script }];
     if (sweep || rest < DUST) {
+      if (total - send - fee(false) < 0n) throw new Error("not enough bitcoin for this amount and fee");
       rest = 0n;
-      if (!sweep && total - send - fee(false) < 0n) throw new Error("not enough bitcoin for this amount and fee");
     } else outputs.push({ value: rest, script: outputScript(change.address, this.net) });
-    if (rest < 0n) throw new Error("not enough bitcoin for this amount and fee");
-    const paidFee = total - send - rest;
     const touched = [...new Set(picked.map((p) => p.address))];
-    return { inputs: picked, outputs, fee: paidFee, send, change: rest > 0n ? change.address : null, touched, total };
+    return { inputs: picked, outputs, fee: total - send - rest, send, change: rest > 0n ? change.address : null, touched, total, rate: feeRate };
   }
 
   async securePlan(feeRate) {
     const risky = this.exposed();
     if (!risky.length) throw new Error("no coin in this wallet is exposed");
-    if (!Number.isFinite(feeRate) || feeRate < 1 || feeRate > 2000) throw new Error("fee rate must be 1 to 2000 sat/vB");
+    if (!Number.isFinite(feeRate) || feeRate < 1 || feeRate > MAX_FEE_RATE) throw new Error(`fee rate must be 1 to ${MAX_FEE_RATE} sat/vB`);
     const to = this.fresh(1);
     const inputs = [];
     for (const r of risky) {
       const k = await this.key(r.branch, r.index);
-      for (const c of r.coins || await this.api.utxos(r.address)) inputs.push({ ...c, key: k.key, address: r.address });
+      for (const c of r.coins) inputs.push({ ...c, key: k.key, address: r.address });
     }
+    await this.checked(inputs);
     const total = inputs.reduce((s, i) => s + i.value, 0n);
     const fee = BigInt(Math.ceil((10.5 + inputs.length * 68 + 31) * feeRate));
     if (total - fee < DUST) throw new Error("the exposed coins are worth less than the fee to move them");
-    return { inputs, outputs: [{ value: total - fee, script: outputScript(to.address, this.net) }], fee, send: total - fee, change: null, to: to.address, touched: risky.map((r) => r.address), total };
+    return { inputs, outputs: [{ value: total - fee, script: outputScript(to.address, this.net) }], fee, send: total - fee, change: to.address, to: to.address, touched: risky.map((r) => r.address), total, rate: feeRate };
   }
 
-  async send(plan, { private: hidden = false, miner = null } = {}) {
+  sign(plan) {
     const tx = signTx(plan.inputs, plan.outputs);
+    this.pending.push({ txid: tx.txid, inputs: plan.inputs.map((i) => `${i.txid}:${i.vout}`), change: plan.change, at: Date.now() });
+    this.savePending();
+    this.scannedAt = 0;
+    return tx;
+  }
+
+  forget(txid) {
+    this.pending = this.pending.filter((p) => p.txid !== txid);
+    this.savePending();
+    this.scannedAt = 0;
+  }
+
+  async broadcast(tx, { private: hidden = false, miner = null } = {}) {
     if (hidden) {
       if (this.net !== "main") throw new Error("private sending to miners works on Bitcoin mainnet only");
       await (miner || new Slipstream()).submit(tx.hex, tx.txid);
@@ -415,5 +570,11 @@ export class BtcWallet {
     const id = await this.api.broadcast(tx.hex);
     if (id !== tx.txid) throw new Error("the network service reported a different transaction id");
     return tx;
+  }
+
+  async send(plan, opts = {}) {
+    const tx = this.sign(plan);
+    try { return await this.broadcast(tx, opts); }
+    catch (e) { if (/refused/.test(e.message)) this.forget(tx.txid); throw e; }
   }
 }

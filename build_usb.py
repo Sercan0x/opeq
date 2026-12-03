@@ -6,7 +6,7 @@ import shutil
 import zipfile
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
-VERSION = "1.9.2"
+VERSION = "1.10.0"
 CHECKS = os.path.join(ROOT, "web", "usb")
 USB = os.path.join(ROOT, "usb")
 SRC = os.path.join(ROOT, "build", "extension-mainnet")
@@ -47,6 +47,7 @@ REWORD = {
         ("chrome.storage.local.", "OPEQ_USB.local.", None),
         ("localStorage.", "OPEQ_USB.ls.", None),
     ],
+    "btc.js": [("localStorage.", "OPEQ_USB.ls.", None)],
 }
 
 
@@ -80,9 +81,11 @@ def build(src, out):
         code = f.read()
     with open(os.path.join(app, "evm.js"), encoding="utf-8") as f:
         evm = f.read()
+    with open(os.path.join(app, "btc.js"), encoding="utf-8") as f:
+        btc = f.read()
     for left in ("chrome.storage.local", "localStorage", "new IdbStore("):
-        if left in code or left in evm:
-            raise SystemExit(f"app.js or evm.js still uses {left}")
+        if left in code or left in evm or left in btc:
+            raise SystemExit(f"app.js, evm.js or btc.js still uses {left}")
     with open(os.path.join(app, "opeq.ps1"), encoding="utf-8") as f:
         ps = f.read()
     with open(os.path.join(app, "opeq.ps1"), "w", encoding="utf-8-sig", newline="\r\n") as f:

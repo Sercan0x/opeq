@@ -93,7 +93,7 @@ def strip_other(html, net):
 
 
 def rpc_call(url, method, params):
-    req = urllib.request.Request(url, data=json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode(), headers={"Content-Type": "application/json", "User-Agent": "opeq-build/1"})
+    req = urllib.request.Request(url, data=json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode(), headers={"Content-Type": "application/json", "User-Agent": "opeq-build/1", "Origin": "https://opeq.io"})
     with urllib.request.urlopen(req, timeout=30) as r:
         out = json.load(r)
     if "error" in out:
@@ -186,7 +186,7 @@ def build(args):
             if cfg["mainnet"]:
                 m["name"] = "OPEQ Wallet"
                 m["action"]["default_title"] = "OPEQ Wallet"
-                m["description"] = "Quantum-resistant wallet for Solana, Ethereum, Base, Arbitrum and Robinhood Chain. Hash-based one-time signatures. Beta."
+                m["description"] = "Quantum-resistant wallet for Solana, Ethereum, Base, Arbitrum and Robinhood Chain, plus Bitcoin with hidden keys. Beta."
                 if args.version:
                     m["version"] = args.version
             text = json.dumps(m, indent=2) + "\n"
@@ -222,6 +222,12 @@ def build(args):
             with open(os.path.join(dist, n), encoding="utf-8") as f:
                 if "beta, start with small amounts" not in f.read():
                     raise SystemExit(f"mainnet banner missing in {n}")
+    for n in ("popup.html", "app.html"):
+        with open(os.path.join(dist, n), encoding="utf-8") as f:
+            ids = re.findall(r'\bid="([^"]+)"', f.read())
+        dup = sorted({i for i in ids if ids.count(i) > 1})
+        if dup:
+            raise SystemExit(f"{n} has duplicate element ids: {', '.join(dup)}")
     with open(os.path.join(dist, "manifest.json")) as f:
         version = json.load(f)["version"]
     shutil.rmtree(final, ignore_errors=True)

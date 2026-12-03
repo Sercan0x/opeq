@@ -108,7 +108,7 @@ let queued = false;
 function sync() {
   queued = false;
   const btcOn = $("btc-view") && !$("btc-view").classList.contains("hidden");
-  const slot = document.querySelector(btcOn ? "#b-cpu .chain-slot" : evmOn() ? "#e-cpu .chain-slot" : "#cpu .chain-slot");
+  const slot = document.querySelector(btcOn ? "#bt-cpu .chain-slot" : evmOn() ? "#e-cpu .chain-slot" : "#cpu .chain-slot");
   if (slot && $("chainbar").parentElement !== slot) slot.append($("chainbar"));
   const ports = [...$("ports").children];
   const at = ports.findIndex((b) => b.classList.contains("active"));
