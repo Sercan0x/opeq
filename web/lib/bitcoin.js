@@ -247,6 +247,32 @@ export class Esplora {
   }
 }
 
+export const SLIPSTREAM = "https://slipstream.mara.com/api";
+
+export class Slipstream {
+  constructor(base = SLIPSTREAM) { this.base = base.replace(/\/$/, ""); }
+  async submit(txhex, txid) {
+    if (!/^([0-9a-f]{2})+$/.test(txhex)) throw new Error("bad transaction");
+    let r;
+    try { r = await fetch(this.base + "/transactions", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ tx_hex: txhex }), signal: AbortSignal.timeout(20000) }); }
+    catch { throw new Error("could not reach the private miner service"); }
+    let j = null;
+    try { j = await r.json(); } catch { j = null; }
+    if (!r.ok || !j || j.status !== "success") throw new Error(`the private miner service refused the transaction: ${String((j && j.message) || r.status).replace(/(https?:\/\/|www\.)\S*/gi, "[link removed]").slice(0, 200)}`);
+    if (String(j.message).trim() !== txid) throw new Error("the private miner service reported a different transaction id");
+    return txid;
+  }
+  async status(txid) {
+    if (!/^[0-9a-f]{64}$/.test(txid)) throw new Error("bad transaction id");
+    let r;
+    try { r = await fetch(`${this.base}/transactions/status?tx_id=${txid}`, { signal: AbortSignal.timeout(15000) }); } catch { throw new Error("could not reach the private miner service"); }
+    const j = await r.json().catch(() => null);
+    if (!r.ok || !j || !j.transaction || j.transaction.txid !== txid) return { known: false };
+    const st = j.transaction.status || {};
+    return { known: true, confirmed: st.confirmed === true, height: Number.isInteger(st.block_height) ? st.block_height : null, nextBlock: j.is_next_block === true };
+  }
+}
+
 export class BtcWallet {
   static async fromMaster(master, net = "main", api = null) {
     if (!NETWORKS[net]) throw new Error("unknown Bitcoin network");
@@ -341,8 +367,13 @@ export class BtcWallet {
     return { inputs: picked, outputs, fee: paidFee, send, change: rest > 0n ? change.address : null, touched, total };
   }
 
-  async send(plan) {
+  async send(plan, { private: hidden = false, miner = null } = {}) {
     const tx = signTx(plan.inputs, plan.outputs);
+    if (hidden) {
+      if (this.net !== "main") throw new Error("private sending to miners works on Bitcoin mainnet only");
+      await (miner || new Slipstream()).submit(tx.hex, tx.txid);
+      return { ...tx, private: true };
+    }
     const id = await this.api.broadcast(tx.hex);
     if (id !== tx.txid) throw new Error("the network service reported a different transaction id");
     return tx;

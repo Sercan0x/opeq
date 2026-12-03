@@ -91,5 +91,23 @@ ok(sw.outputs.length === 1 && sw.send + sw.fee === 490000n, "sweep sends everyth
 await (async () => { try { await w2.plan(r0, 1000n, 5); ok(false, "self send refused"); } catch (e) { ok(/reuse/.test(e.message), "sending to one of the wallet's own addresses is refused"); } })();
 await (async () => { try { await w2.plan(dest, 10n, 5); ok(false, "dust refused"); } catch (e) { ok(/below/.test(e.message), "an amount below dust is refused"); } })();
 
+console.log("private sending");
+const seen = [];
+globalThis.fetch = async (url, init) => {
+  seen.push({ url: String(url), init });
+  if (String(url).endsWith("/transactions")) return { ok: true, status: 200, json: async () => ({ status: "success", message: globalThis.__txid }) };
+  return { ok: true, status: 200, json: async () => ({ transaction: { txid: globalThis.__txid, status: { confirmed: false } }, is_next_block: true }) };
+};
+const pp = await w2.plan(dest, 20000n, 10);
+globalThis.__txid = B.signTx(pp.inputs, pp.outputs).txid;
+const sent = await w2.send(pp, { private: true });
+const body = JSON.parse(seen[0].init.body);
+ok(sent.private && seen[0].url === "https://slipstream.mara.com/api/transactions" && Object.keys(body).join() === "tx_hex" && body.tx_hex === sent.hex, "a private send goes only to the miner service, with the raw transaction and nothing that identifies the user");
+const st = await new B.Slipstream().status(sent.txid);
+ok(st.known && !st.confirmed && st.nextBlock, "the status of a private send can be followed");
+globalThis.__txid = "ab".repeat(32);
+await (async () => { try { await w2.send(pp, { private: true }); ok(false, "wrong id refused"); } catch (e) { ok(/different transaction id/.test(e.message), "a miner service that reports another transaction id is not trusted"); } })();
+await (async () => { try { await ws.send(pp, { private: true }); ok(false, "signet private refused"); } catch (e) { ok(/mainnet only/.test(e.message), "private sending is refused off mainnet"); } })();
+
 console.log(fail ? `${fail} FAILED, ${pass} passed` : `ALL ${pass} PASSED`);
 process.exit(fail ? 1 : 0);
