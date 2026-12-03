@@ -119,7 +119,6 @@ async function track() {
 export function init(u) {
   ui = u;
   if (!$("btc-view")) return;
-  $("b-net").textContent = NETWORKS[NETNAME].hrp === "bc" ? "" : "signet";
   $("b-to").placeholder = `${NETWORKS[NETNAME].hrp}1…`;
   hide("b-private-row", !NET.mainnet);
   $("b-copy").addEventListener("click", (e) => ui.copyTo(e.currentTarget, $("b-addr").textContent, "Bitcoin address copied"));

@@ -209,4 +209,3 @@ body[data-mode="popup"] #e-dock .card { padding: 4px 14px 14px; }
 
 .chk { display: flex; gap: 8px; align-items: flex-start; margin: 10px 0 0; font-size: 13px; line-height: 1.4; color: var(--muted); cursor: pointer; }
 .chk input { margin: 2px 0 0; accent-color: #f7931a; }
-.btc-view .chain-slot em { font-style: normal; color: var(--muted); margin-left: 6px; }
