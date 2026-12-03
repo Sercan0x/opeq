@@ -162,7 +162,8 @@
     <div class="card" id="bt-recv">
       <p class="hint">Each address receives once and is emptied in one spend. Change always goes to a new address, so no coin waits behind a public key. A quantum computer has nothing to aim at while your bitcoin sits still. This hides your keys; it is not post-quantum cryptography, which Bitcoin does not support yet.</p>
       <p class="hint" id="bt-trip-ok"></p>
-      <div class="row"><a class="btn btn-quiet btn-sm" id="bt-explorer" rel="noopener noreferrer" target="_blank">View on mempool.space</a></div>
+      <p class="hint" id="bt-seal-text"></p>
+      <div class="row"><a class="btn btn-quiet btn-sm" id="bt-explorer" rel="noopener noreferrer" target="_blank">View on mempool.space</a><button class="btn btn-quiet btn-sm hidden" id="bt-seal-kit" type="button">Save recovery kit</button></div>
     </div>
   </section>
     <section class="evm-view hidden" id="evm-view" aria-label="EVM account">

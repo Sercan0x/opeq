@@ -214,6 +214,19 @@ The day a quantum computer can break a Bitcoin key, it will start with the milli
 
 Tests: `web/test/t_tripwire.mjs`.
 
+### Ownership seals
+
+Satoshi wrote in 2010 that if SHA-256 ever broke, Bitcoin could agree on the honest chain from before the trouble started, lock that in, and continue. A quantum computer breaks Bitcoin's signatures, not SHA-256. If Bitcoin answers by freezing coins whose keys a quantum computer could forge, their owners will need to prove the coins were theirs before that day. OPEQ makes that proof for every address that holds coins, automatically. `web/lib/seal.js` and `web/lib/ots.js`:
+
+- **The PACT/v1 construction** from Paradigm's May 2026 proposal. For each address the wallet signs the four-line PACT message (`PACT/v1: Bitcoin quantum-sunset proof of address control`, `network=`, `scriptPubKey=`, `salt=`) with a BIP-322 full signature, and computes `commitment = SHA256("PACT/v1 commitment" || salt || SHA256(signature))`.
+- **Nothing extra to back up.** The salt is `SHA256("OPEQ PACT salt v1" || private key || scriptPubKey)` and the signature uses RFC 6979 nonces, so the same 24 words rebuild every message, signature and commitment exactly.
+- **Only the commitment leaves the device.** It goes to the OpenTimestamps calendars `a.pool` and `b.pool.opentimestamps.org`, which put it into a Bitcoin block within a few hours at no cost to the user. The commitment shows nothing about the address, the key or the coins. The wallet later fetches the completed proof, only from those two calendars, and accepts it only when its path reaches the merkle root of the named block as reported by both mempool.space and blockstream.info.
+- **Recovery kit.** *Save recovery kit* writes each seal's address, message, salt, commitment and `.ots` proof to a file. The signatures are left out, so the file never shows a public key; when the quantum alarm is on the kit includes them.
+
+A seal is evidence, not protection. It helps only if Bitcoin adopts a rescue rule that accepts proofs of this kind, which no rule does today, and PACT itself is a proposal, not a standard. Seals made on one device live in that device's storage and in the kit file.
+
+Tests: `web/test/t_seal.mjs` (the BIP-322 test vectors for message hash, `to_spend` and `to_sign`, an independent ECDSA check that also accepts the published BIP-322 signature, the OpenTimestamps format and calendar handling).
+
 ## Multisig (beta)
 
 A multisig is optional. A normal wallet works exactly as before; a multisig is a separate shared account that several OPEQ wallets control together. Every owner is an OPEQ wallet or OPEQ account, never a plain Ed25519 or ECDSA key, so each approval is a quantum-resistant one-time signature from that owner's own wallet.

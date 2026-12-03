@@ -248,7 +248,7 @@ function readTx(bytes) {
   if (p !== bytes.length) throw new Error("trailing bytes after the transaction");
   return { txid: hex(dsha(concat(version, bytes.subarray(start, end), lock)).reverse()), outs };
 }
-export { readTx };
+export { readTx, concat, der, varint, u32, u64, txidBytes };
 
 const scrub = (t) => String(t).replace(/(https?:\/\/|www\.)\S*/gi, "[link removed]").slice(0, 200);
 
@@ -288,6 +288,13 @@ export class Esplora {
     const t = (await (await this.raw(`/tx/${txid}/hex`)).text()).trim();
     if (!/^([0-9a-f]{2}){60,400000}$/.test(t)) throw new Error("the Bitcoin network service returned a malformed transaction");
     return t;
+  }
+  async blockRoot(height) {
+    const hash = (await (await this.raw(`/block-height/${height}`)).text()).trim();
+    if (!/^[0-9a-f]{64}$/.test(hash)) throw new Error("the Bitcoin network service returned a malformed block hash");
+    const j = await this.get(`/block/${hash}`);
+    if (!j || !/^[0-9a-f]{64}$/.test(j.merkle_root) || j.height !== height) throw new Error("the Bitcoin network service returned a malformed block");
+    return { hash, root: j.merkle_root, time: Number(j.timestamp) || 0 };
   }
   async feeRate() {
     const ok = (v) => Number.isFinite(v) && v >= 1;
@@ -363,6 +370,13 @@ export class Network {
     const ok = r.filter((x) => x.ok).map((x) => x.value);
     if (!ok.length || (strict && ok.length !== r.length)) throw (r.find((x) => !x.ok) || {}).error || new Error("could not reach the Bitcoin network");
     return strict ? ok.every((j) => j && j.spent === true) : ok.some((j) => j && j.spent === true);
+  }
+  async blockRoot(height) {
+    const r = await this.each((e) => e.blockRoot(height));
+    const ok = r.filter((x) => x.ok).map((x) => x.value);
+    if (ok.length !== r.length) throw (r.find((x) => !x.ok) || {}).error || new Error("could not reach the Bitcoin network");
+    if (!ok.every((b) => b.root === ok[0].root && b.hash === ok[0].hash)) throw new Error("the two coin servers disagree about a block");
+    return ok[0];
   }
   async status(txid) {
     const r = await this.each((e) => e.get(`/tx/${txid}/status`));

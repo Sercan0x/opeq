@@ -1,5 +1,6 @@
-import { BtcWallet, Slipstream, NETWORKS } from "./lib/bitcoin.js";
+import { BtcWallet, Slipstream, Network, NETWORKS } from "./lib/bitcoin.js";
 import * as TW from "./lib/tripwire.js";
+import * as SEAL from "./lib/seal.js";
 import { NET } from "./net.js";
 
 const $ = (id) => document.getElementById(id);
@@ -7,6 +8,9 @@ const NETNAME = NET.mainnet ? "main" : "signet";
 const EXPLORER = NET.mainnet ? "https://mempool.space" : "https://mempool.space/signet";
 const FORGET_AFTER = 3 * 86400000;
 const TRIP_KEY = `opeq:btc-tripwire:${NETNAME}`;
+const SEAL_WAIT = 3600000;
+const SEAL_BATCH = 6;
+let sealBusy = false, sealErr = "", chainApi = null;
 let ui = null, wallet = null, vault = null, loading = null;
 
 const hide = (id, on) => $(id).classList.toggle("hidden", on);
@@ -24,9 +28,18 @@ export function parseBtc(text) {
 const readJson = (k, fallback) => { try { const v = JSON.parse(localStorage.getItem(k) || "null"); return v === null ? fallback : v; } catch { return fallback; } };
 const writeJson = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 function storeFor(id) {
-  const pk = `opeq:btc-pending:${NETNAME}:${id}`, rk = `opeq:btc-revealed:${NETNAME}:${id}`;
+  const pk = `opeq:btc-pending:${NETNAME}:${id}`, rk = `opeq:btc-revealed:${NETNAME}:${id}`, sk = `opeq:btc-seals:${NETNAME}:${id}`;
   return {
     keys: [pk, rk],
+    sealKey: sk,
+    loadSeals: () => SEAL.cleanSeals(readJson(sk, {})),
+    saveSeal: (a, rec) => {
+      const all = SEAL.cleanSeals(readJson(sk, {}));
+      const cur = all[a];
+      if (cur && cur.c === rec.c && cur.height !== null && rec.height === null) return;
+      all[a] = rec;
+      writeJson(sk, all);
+    },
     loadPending: () => readJson(pk, []),
     savePending: (l) => writeJson(pk, l),
     loadRevealed: () => readJson(rk, []),
@@ -69,8 +82,8 @@ function paintTrip() {
   hide("bt-trip-go", !on);
   if (on) {
     $("bt-trip-text").textContent = trip.canaryMoved && trip.canaryMoved.length
-      ? "Quantum alarm. A tripwire coin that nobody holds a key for has moved, so a quantum computer is likely spending Bitcoin. Public sending is switched off; this wallet now sends privately only. Move any exposed coins now."
-      : `Quantum alarm. ${trip.earlyMoved.length} of Satoshi's untouched 2009 coins have moved. That may be a quantum computer. Public sending is switched off; this wallet now sends privately only.`;
+      ? "Quantum alarm. A tripwire coin that nobody holds a key for has moved, so a quantum computer is likely spending Bitcoin. Public sending is switched off; this wallet now sends privately only. Move any exposed coins now, and save your recovery kit."
+      : `Quantum alarm. ${trip.earlyMoved.length} of Satoshi's untouched 2009 coins have moved. That may be a quantum computer. Public sending is switched off; this wallet now sends privately only. Save your recovery kit.`;
   } else if (trip && trip.level === "watch") {
     $("bt-trip-text").textContent = `One of Satoshi's untouched 2009 coins (block ${trip.earlyMoved[0]}) has moved. Its owner may have moved it, or a quantum computer. OPEQ keeps watching.`;
   }
@@ -83,7 +96,7 @@ function paintTrip() {
 export function close() {
   if (wallet) wallet.wipe();
   wallet = null; vault = null;
-  if ($("bt-bal")) { $("bt-bal").textContent = "…"; $("bt-addr").textContent = ""; for (const id of ["bt-main", "bt-exp", "bt-pend", "bt-note"]) hide(id, true); }
+  if ($("bt-bal")) { $("bt-bal").textContent = "…"; $("bt-addr").textContent = ""; for (const id of ["bt-main", "bt-exp", "bt-pend", "bt-note", "bt-seal-text", "bt-seal-kit"]) hide(id, true); }
 }
 
 export async function open() {
@@ -121,6 +134,93 @@ function paintNote() {
   hide("bt-note", !parts.length);
 }
 
+function paintSeals() {
+  if (!wallet || !wallet.store || !wallet.view) return;
+  const all = wallet.store.loadSeals();
+  const held = wallet.view.filter((r) => r.balance > 0n || r.incoming > 0n);
+  const sealed = Object.keys(all).length;
+  const anchored = Object.values(all).filter((r) => r.height !== null);
+  const open = held.filter((r) => !all[r.address]).length;
+  const last = anchored.reduce((m, r) => Math.max(m, r.height), 0);
+  let text = "";
+  if (sealed) {
+    text = `Ownership seals: ${sealed === 1 ? "1 address" : `${sealed} addresses`} sealed, ${anchored.length} written into Bitcoin${last ? ` (latest in block ${last.toLocaleString("en-US")})` : ""}.`;
+    if (anchored.length < sealed) text += " A seal is written into a block within a few hours.";
+    if (open) text += ` ${open === 1 ? "One funded address waits" : `${open} funded addresses wait`} for a seal.`;
+    text += " If Bitcoin ever freezes old coins against quantum theft, these show the coins were yours before it began. Seals do not protect coins on their own.";
+  }
+  if (sealErr) text += `${text ? " " : ""}Ownership seals: ${sealErr}`;
+  $("bt-seal-text").textContent = text;
+  hide("bt-seal-text", !text);
+  hide("bt-seal-kit", !sealed);
+}
+
+async function seals() {
+  if (!wallet || !wallet.store || !wallet.view || sealBusy) return;
+  sealBusy = true;
+  const w = wallet;
+  try {
+    const all = w.store.loadSeals();
+    const recv = w.receiveAddress();
+    const want = w.view.filter((r) => !all[r.address] && (r.balance > 0n || r.incoming > 0n || r.address === recv)).slice(0, SEAL_BATCH);
+    for (const r of want) {
+      if (wallet !== w) return;
+      const k = await w.key(r.branch, r.index);
+      const s = await SEAL.seal(k.key, NETNAME);
+      if (s.address !== r.address) throw new Error("a seal named the wrong address");
+      w.store.saveSeal(s.address, s.record);
+    }
+    if (!chainApi) chainApi = new Network(NETWORKS.main.api);
+    const now = Date.now();
+    for (const [a, rec] of Object.entries(w.store.loadSeals())) {
+      if (wallet !== w) return;
+      if (rec.height !== null || now - rec.at < SEAL_WAIT || now - rec.tried < SEAL_WAIT) continue;
+      w.store.saveSeal(a, await SEAL.confirm(rec, (h) => chainApi.blockRoot(h)));
+    }
+    sealErr = "";
+  } catch (e) {
+    sealErr = /calendar/.test(e.message) ? "could not reach a timestamp calendar; it tries again on the next refresh." : `${e.message}.`;
+  } finally {
+    sealBusy = false;
+    if (wallet === w) paintSeals();
+  }
+}
+
+async function saveKit() {
+  await fresh();
+  const all = wallet.store.loadSeals();
+  const rows = wallet.view.filter((r) => all[r.address]);
+  if (!rows.length) throw new Error("no seals yet");
+  const full = alarm();
+  if (!(await ui.ask({ ...tag(), title: "Save your recovery kit", rows: [["Seals", String(rows.length)], ["Written into Bitcoin", String(rows.filter((r) => all[r.address].height !== null).length)]],
+    notes: full
+      ? [{ text: "The quantum alarm is on, so this kit includes the signed proofs. They show your public keys. Keep the file offline and private, like your words.", warn: true }]
+      : [{ text: "The kit holds each seal's timestamp proof. The signed proofs are left out so no public key is written to a file; this wallet rebuilds them from your words whenever they are needed." },
+         { text: "Keep the file with your backup. A seal made on this device exists only here and in this file." }] }, "Save"))) return;
+  const entries = [];
+  for (const r of rows) {
+    const k = await wallet.key(r.branch, r.index);
+    entries.push(SEAL.kitEntry(k.key, NETNAME, all[r.address], full));
+  }
+  const kit = {
+    format: "OPEQ Bitcoin recovery kit v1",
+    scheme: "PACT/v1 (Paradigm, May 2026): commitment = SHA256(\"PACT/v1 commitment\" || salt || SHA256(BIP-322 full signature)), timestamped with OpenTimestamps",
+    network: SEAL.NETWORK_NAMES[NETNAME],
+    salt_rule: "salt = SHA256(\"OPEQ PACT salt v1\" || private key || scriptPubKey); the BIP-322 signature uses RFC 6979 nonces, so both rebuild from the 24 words",
+    created: new Date().toISOString(),
+    seals: entries,
+  };
+  const url = URL.createObjectURL(new Blob([JSON.stringify(kit, null, 2)], { type: "application/json" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `opeq-bitcoin-recovery-kit-${new Date().toISOString().slice(0, 10)}.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  $("bt-ok").textContent = "recovery kit saved";
+}
+
 async function refresh() {
   if (!wallet) return;
   $("bt-state").textContent = "checking";
@@ -141,6 +241,8 @@ async function refresh() {
   paintPending();
   paintNote();
   await tripwire(false);
+  paintSeals();
+  seals();
 }
 
 async function fresh() {
@@ -259,9 +361,11 @@ export function init(u) {
   $("bt-exp-go").addEventListener("click", () => ui.guard("bt-err", "bt-ok", secureFlow));
   $("bt-pend-check").addEventListener("click", () => ui.guard("bt-err", "bt-ok", checkPending));
   $("bt-trip-go").addEventListener("click", () => ui.guard("bt-err", "bt-ok", recheck));
+  $("bt-seal-kit").addEventListener("click", () => ui.guard("bt-err", "bt-ok", saveKit));
   $("bt-max").addEventListener("change", () => { $("bt-amt").disabled = $("bt-max").checked; });
   window.addEventListener("storage", (e) => {
     if (e.key === TRIP_KEY) paintTrip();
+    if (wallet && wallet.store && e.key === wallet.store.sealKey) paintSeals();
     if (wallet && wallet.store && wallet.store.keys.includes(e.key)) { wallet.sync(); wallet.scannedAt = 0; paintPending(); }
   });
 }
