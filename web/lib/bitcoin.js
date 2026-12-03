@@ -6,8 +6,8 @@ const N = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;
 const enc = new TextEncoder();
 
 export const NETWORKS = {
-  main: { hrp: "bc", coin: 0, p2pkh: 0x00, p2sh: 0x05, api: "https://mempool.space/api" },
-  signet: { hrp: "tb", coin: 1, p2pkh: 0x6f, p2sh: 0xc4, api: "https://mempool.space/signet/api" },
+  main: { hrp: "bc", coin: 0, p2pkh: 0x00, p2sh: 0x05, api: ["https://mempool.space/api", "https://blockstream.info/api"] },
+  signet: { hrp: "tb", coin: 1, p2pkh: 0x6f, p2sh: 0xc4, api: ["https://mempool.space/signet/api", "https://blockstream.info/signet/api"] },
 };
 export const GAP = [10, 5];
 export const DUST = 294n;
@@ -209,16 +209,25 @@ export function signTx(inputs, outputs) {
 }
 
 export class Esplora {
-  constructor(base, pace = 250) { this.base = base.replace(/\/$/, ""); this.pace = pace; }
+  constructor(bases, pace = 300) {
+    this.bases = (Array.isArray(bases) ? bases : [bases]).map((b) => b.replace(/\/$/, ""));
+    this.base = this.bases[0];
+    this.at = 0;
+    this.pace = pace;
+  }
   async get(path) {
-    for (let attempt = 0; ; attempt++) {
-      let r;
-      try { r = await fetch(this.base + path, { signal: AbortSignal.timeout(15000) }); }
-      catch { if (attempt < 3) { await new Promise((res) => setTimeout(res, 1500 * (attempt + 1))); continue; } throw new Error("could not reach the Bitcoin network service"); }
-      if (r.status === 429 && attempt < 6) { await new Promise((res) => setTimeout(res, 1500 * (attempt + 1))); continue; }
-      if (!r.ok) throw new Error(`the Bitcoin network service answered ${r.status}`);
-      return r.json();
+    let last = "could not reach the Bitcoin network service";
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const base = this.bases[this.at % this.bases.length];
+      let r = null;
+      try { r = await fetch(base + path, { signal: AbortSignal.timeout(15000) }); } catch { r = null; }
+      if (r && r.ok) return r.json();
+      if (r && r.status !== 429 && r.status < 500) throw new Error(`the Bitcoin network service answered ${r.status}`);
+      last = r ? `the Bitcoin network service answered ${r.status}` : last;
+      this.at++;
+      await new Promise((res) => setTimeout(res, 800 * (attempt + 1)));
     }
+    throw new Error(`${last}; try again in a minute`);
   }
   async address(a) {
     const j = await this.get(`/address/${a}`);
@@ -235,11 +244,14 @@ export class Esplora {
     });
   }
   async feeRate() {
-    try { const j = await this.get("/v1/fees/recommended"); const v = Number(j.halfHourFee); return Number.isFinite(v) && v >= 1 && v <= 2000 ? v : 5; } catch { return 5; }
+    const ok = (v) => Number.isFinite(v) && v >= 1 && v <= 2000;
+    try { const j = await this.get("/v1/fees/recommended"); if (ok(Number(j.halfHourFee))) return Number(j.halfHourFee); } catch {}
+    try { const j = await this.get("/fee-estimates"); if (ok(Number(j["3"]))) return Number(j["3"]); } catch {}
+    throw new Error("could not get a fee rate from the Bitcoin network service; try again in a minute");
   }
   async broadcast(txhex) {
     let r;
-    try { r = await fetch(this.base + "/tx", { method: "POST", body: txhex, signal: AbortSignal.timeout(20000) }); } catch { throw new Error("could not reach the Bitcoin network service to send"); }
+    try { r = await fetch(this.bases[this.at % this.bases.length] + "/tx", { method: "POST", body: txhex, signal: AbortSignal.timeout(20000) }); } catch { throw new Error("could not reach the Bitcoin network service to send"); }
     const text = (await r.text()).slice(0, 300);
     if (!r.ok) throw new Error(`the network refused the transaction: ${text}`);
     if (!/^[0-9a-f]{64}$/.test(text.trim())) throw new Error("the network service returned an unexpected answer");
@@ -300,7 +312,7 @@ export class BtcWallet {
 
   async scan(progress) {
     const out = [];
-    const BATCH = 5;
+    const BATCH = 3;
     for (const branch of [0, 1]) {
       let empty = 0;
       for (let i = 0; empty < GAP[branch] && i < 10000; i += BATCH) {
