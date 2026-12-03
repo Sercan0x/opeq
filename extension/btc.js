@@ -10,7 +10,8 @@ const FORGET_AFTER = 3 * 86400000;
 const TRIP_KEY = `opeq:btc-tripwire:${NETNAME}`;
 const SEAL_WAIT = 3600000;
 const SEAL_BATCH = 6;
-let sealBusy = false, sealErr = "", chainApi = null;
+const CONFIRM_BATCH = 6;
+let sealErr = "", chainApi = null;
 let ui = null, wallet = null, vault = null, loading = null;
 
 const hide = (id, on) => $(id).classList.toggle("hidden", on);
@@ -94,6 +95,7 @@ function paintTrip() {
 }
 
 export function close() {
+  sealErr = "";
   if (wallet) wallet.wipe();
   wallet = null; vault = null;
   if ($("bt-bal")) { $("bt-bal").textContent = "…"; $("bt-addr").textContent = ""; for (const id of ["bt-main", "bt-exp", "bt-pend", "bt-note", "bt-seal-text", "bt-seal-kit"]) hide(id, true); }
@@ -156,40 +158,54 @@ function paintSeals() {
 }
 
 async function seals() {
-  if (!wallet || !wallet.store || !wallet.view || sealBusy) return;
-  sealBusy = true;
   const w = wallet;
+  if (!w || !w.store || !w.view || w.sealing) return;
+  w.sealing = true;
+  let err = "";
   try {
     const all = w.store.loadSeals();
     const recv = w.receiveAddress();
-    const want = w.view.filter((r) => !all[r.address] && (r.balance > 0n || r.incoming > 0n || r.address === recv)).slice(0, SEAL_BATCH);
+    const change = new Set(w.pending.map((p) => p.change).filter(Boolean));
+    const want = w.view.filter((r) => !all[r.address] && (r.balance > 0n || r.incoming > 0n || r.address === recv || change.has(r.address))).slice(0, SEAL_BATCH);
     for (const r of want) {
       if (wallet !== w) return;
-      const k = await w.key(r.branch, r.index);
-      const s = await SEAL.seal(k.key, NETNAME);
-      if (s.address !== r.address) throw new Error("a seal named the wrong address");
-      w.store.saveSeal(s.address, s.record);
+      try {
+        const k = await w.key(r.branch, r.index);
+        const s = await SEAL.seal(k.key, NETNAME);
+        if (s.address !== r.address) throw new Error("a seal named the wrong address");
+        if (wallet !== w) return;
+        w.store.saveSeal(s.address, s.record);
+      } catch (e) {
+        err = /calendar/.test(e.message) ? "could not reach a timestamp calendar; it tries again on the next refresh." : `${e.message}.`;
+        break;
+      }
     }
     if (!chainApi) chainApi = new Network(NETWORKS.main.api);
+    const roots = new Map();
+    const blockRoot = (h) => { if (!roots.has(h)) roots.set(h, chainApi.blockRoot(h)); return roots.get(h); };
     const now = Date.now();
-    for (const [a, rec] of Object.entries(w.store.loadSeals())) {
+    const due = Object.entries(w.store.loadSeals())
+      .filter(([, rec]) => rec.height === null && now - rec.at >= SEAL_WAIT && now - rec.tried >= SEAL_WAIT)
+      .sort((a, b) => a[1].tried - b[1].tried)
+      .slice(0, CONFIRM_BATCH);
+    for (const [a, rec] of due) {
       if (wallet !== w) return;
-      if (rec.height !== null || now - rec.at < SEAL_WAIT || now - rec.tried < SEAL_WAIT) continue;
-      w.store.saveSeal(a, await SEAL.confirm(rec, (h) => chainApi.blockRoot(h)));
+      let next;
+      try { next = await SEAL.confirm(rec, blockRoot); } catch { next = { ...rec, tried: Date.now() }; }
+      if (wallet !== w) return;
+      w.store.saveSeal(a, next);
     }
-    sealErr = "";
-  } catch (e) {
-    sealErr = /calendar/.test(e.message) ? "could not reach a timestamp calendar; it tries again on the next refresh." : `${e.message}.`;
   } finally {
-    sealBusy = false;
-    if (wallet === w) paintSeals();
+    w.sealing = false;
+    if (wallet === w) { sealErr = err; paintSeals(); }
   }
 }
 
 async function saveKit() {
   await fresh();
-  const all = wallet.store.loadSeals();
-  const rows = wallet.view.filter((r) => all[r.address]);
+  const w = wallet;
+  const all = w.store.loadSeals();
+  const rows = w.view.filter((r) => all[r.address]);
   if (!rows.length) throw new Error("no seals yet");
   const full = alarm();
   if (!(await ui.ask({ ...tag(), title: "Save your recovery kit", rows: [["Seals", String(rows.length)], ["Written into Bitcoin", String(rows.filter((r) => all[r.address].height !== null).length)]],
@@ -197,16 +213,20 @@ async function saveKit() {
       ? [{ text: "The quantum alarm is on, so this kit includes the signed proofs. They show your public keys. Keep the file offline and private, like your words.", warn: true }]
       : [{ text: "The kit holds each seal's timestamp proof. The signed proofs are left out so no public key is written to a file; this wallet rebuilds them from your words whenever they are needed." },
          { text: "Keep the file with your backup. A seal made on this device exists only here and in this file." }] }, "Save"))) return;
-  const entries = [];
+  if (wallet !== w) throw new Error("the wallet changed; open it again and save the kit");
+  const entries = [], skipped = [];
   for (const r of rows) {
-    const k = await wallet.key(r.branch, r.index);
-    entries.push(SEAL.kitEntry(k.key, NETNAME, all[r.address], full));
+    try {
+      const k = await w.key(r.branch, r.index);
+      entries.push(SEAL.kitEntry(k.key, NETNAME, all[r.address], full));
+    } catch { skipped.push(r.address); }
   }
+  if (!entries.length) throw new Error("no seal could be written to the kit");
   const kit = {
     format: "OPEQ Bitcoin recovery kit v1",
     scheme: "PACT/v1 (Paradigm, May 2026): commitment = SHA256(\"PACT/v1 commitment\" || salt || SHA256(BIP-322 full signature)), timestamped with OpenTimestamps",
     network: SEAL.NETWORK_NAMES[NETNAME],
-    salt_rule: "salt = SHA256(\"OPEQ PACT salt v1\" || private key || scriptPubKey); the BIP-322 signature uses RFC 6979 nonces, so both rebuild from the 24 words",
+    salt_rule: "salt = SHA256(\"OPEQ PACT salt v1\" || private key || scriptPubKey); the BIP-322 signature uses plain RFC 6979 nonces with no extra entropy and no low-R grinding, so both rebuild from the 24 words",
     created: new Date().toISOString(),
     seals: entries,
   };
@@ -218,7 +238,7 @@ async function saveKit() {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
-  $("bt-ok").textContent = "recovery kit saved";
+  $("bt-ok").textContent = skipped.length ? `recovery kit saved; ${skipped.length} damaged seal${skipped.length === 1 ? " was" : "s were"} left out and will be made again` : "recovery kit saved";
 }
 
 async function refresh() {

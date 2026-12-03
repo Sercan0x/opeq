@@ -82,29 +82,56 @@ console.log("calendar handling");
 const root = tree.ops[0].next.ops[0].next.msg;
 const rootHex = B.hex(root.slice().reverse());
 const resp = (b, status = 200) => ({ ok: status === 200, status, arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.length) });
-const calA = O.serialize({ msg: d, atts: [], ops: [{ op: "prepend", arg: B.unhex("bb"), next: { msg: O.apply({ op: "prepend", arg: B.unhex("bb") }, d), atts: [{ kind: O.PENDING, payload: Uint8Array.from([uri.length, ...uri]) }], ops: [] } }] });
+const alice = new TextEncoder().encode("https://alice.btc.calendar.opentimestamps.org");
+const calA = O.serialize({ msg: d, atts: [], ops: [{ op: "prepend", arg: B.unhex("bb"), next: { msg: O.apply({ op: "prepend", arg: B.unhex("bb") }, d), atts: [{ kind: O.PENDING, payload: Uint8Array.from([alice.length, ...alice]) }], ops: [] } }] });
 const evil = new TextEncoder().encode("https://evil.example");
 const calB = O.serialize({ msg: d, atts: [{ kind: O.PENDING, payload: Uint8Array.from([evil.length, ...evil]) }], ops: [] });
-const calls = [];
+const calls = [], seenOpts = [];
+const leb = (v) => { const o = []; do { let b = v % 128; v = Math.floor(v / 128); if (v) b |= 0x80; o.push(b); } while (v); return Uint8Array.from(o); };
+const H = leb(950000);
 const fetcher = async (url, o) => {
-  calls.push(url);
+  calls.push(url); seenOpts.push(o);
   if (url.endsWith("/digest")) return url.startsWith("https://a.") ? resp(calA) : url.startsWith("https://b.") ? resp(calB) : resp(new Uint8Array(), 500);
   if (url.includes("/timestamp/")) {
     const at = O.apply({ op: "prepend", arg: B.unhex("bb") }, d);
-    const sub = { msg: at, atts: [], ops: [{ op: "sha256", next: { msg: sha256(at), atts: [{ kind: O.BITCOIN, payload: Uint8Array.of(100) }], ops: [] } }] };
+    const sub = { msg: at, atts: [], ops: [{ op: "sha256", next: { msg: sha256(at), atts: [{ kind: O.BITCOIN, payload: H }], ops: [] } }] };
     return resp(O.serialize(sub));
   }
   return resp(new Uint8Array(), 404);
 };
 const st = await O.stamp(d, { fetcher });
-ok(st.calendars === 2 && O.pending(st.tree) === 2, "both calendars' answers merge into one timestamp");
+ok(st.calendars === 1 && O.pending(st.tree) === 1, "a calendar answer naming an unknown calendar is refused, the honest one is kept");
+ok(seenOpts.every((x) => x.redirect === "error"), "calendar requests never follow redirects");
 const changed = await O.upgrade(st.tree, { fetcher });
-ok(changed === 1 && !calls.some((u) => u.startsWith("https://evil.example")), "upgrade asks only the known calendars, never a URL a calendar names");
+ok(changed === 1 && calls.some((u) => u.startsWith("https://alice.btc.calendar.opentimestamps.org/timestamp/")) && !calls.some((u) => u.startsWith("https://evil.example")), "upgrade asks the real calendar behind the pool, never an unknown URL a calendar names");
 const anchorRoot = B.hex(sha256(O.apply({ op: "prepend", arg: B.unhex("bb") }, d)).reverse());
-const good = await O.verify(st.tree, async (hgt) => ({ root: hgt === 100 ? anchorRoot : "00".repeat(32), time: 1, hash: "ab".repeat(32) }));
-ok(good && good.height === 100, "a timestamp whose path reaches the block's merkle root verifies");
+const good = await O.verify(st.tree, async (hgt) => ({ root: hgt === 950000 ? anchorRoot : "00".repeat(32), time: 1, hash: "ab".repeat(32) }));
+ok(good && good.height === 950000, "a timestamp whose path reaches the block's merkle root verifies");
 const liar = await O.verify(st.tree, async () => ({ root: "11".repeat(32), time: 1, hash: "ab".repeat(32) }));
 ok(liar === null, "a calendar's claimed block that does not match the real block is not trusted");
+const pend = (u) => ({ kind: O.PENDING, payload: Uint8Array.from([u.length, ...u]) });
+const chainOf = (msg, n, end) => { const root = { msg, atts: [], ops: [] }; let cur = root; for (let i = 0; i < n; i++) { const op = { op: "append", arg: Uint8Array.of(i & 255) }; const nx = { msg: O.apply(op, cur.msg), atts: [], ops: [] }; cur.ops.push({ ...op, next: nx }); cur = nx; } cur.atts.push(end); return root; };
+const only = (bytes) => async (url) => url.endsWith("/digest") ? resp(bytes) : resp(new Uint8Array(), 404);
+ok(await O.stamp(d, { fetcher: only(O.serialize(chainOf(d, 40, pend(alice)))) }).catch(() => null) === null, "a calendar answer with a long chain is refused");
+const bomb = O.serialize({ msg: d, atts: [pend(alice), pend(alice)], ops: [] });
+ok(await O.stamp(d, { fetcher: only(bomb) }).catch(() => null) === null, "a calendar answer with several attestations is refused");
+const anch = O.serialize(chainOf(d, 2, { kind: O.BITCOIN, payload: H }));
+ok(await O.stamp(d, { fetcher: only(anch) }).catch(() => null) === null, "a first answer that already claims a block is refused");
+const huge = { ok: true, status: 200, headers: { get: () => "999999999" }, arrayBuffer: async () => { throw new Error("read"); } };
+ok(await O.stamp(d, { fetcher: async () => huge }).catch((x) => x.message) !== null && (await O.stamp(d, { fetcher: async () => huge }).catch((x) => x.message)).includes("calendar"), "an oversized answer is refused before it is read");
+const multi = { msg: d, atts: [], ops: [{ op: "prepend", arg: B.unhex("bb"), next: { msg: O.apply({ op: "prepend", arg: B.unhex("bb") }, d), atts: [pend(alice)], ops: [] } }] };
+const twoAnchors = async (url) => {
+  if (url.endsWith("/digest")) return resp(O.serialize(multi));
+  const at = O.apply({ op: "prepend", arg: B.unhex("bb") }, d);
+  return resp(O.serialize({ msg: at, atts: [{ kind: O.BITCOIN, payload: H }, { kind: O.BITCOIN, payload: leb(950001) }], ops: [] }));
+};
+const st2 = await O.stamp(d, { fetcher: twoAnchors });
+ok(await O.upgrade(st2.tree, { fetcher: twoAnchors }) === 0 && O.pending(st2.tree) === 1, "an upgrade answer with more than one anchor is refused and the seal stays pending");
+const low = async (url) => url.endsWith("/digest") ? resp(O.serialize(multi)) : resp(O.serialize({ msg: O.apply({ op: "prepend", arg: B.unhex("bb") }, d), atts: [{ kind: O.BITCOIN, payload: Uint8Array.of(100) }], ops: [] }));
+const st3 = await O.stamp(d, { fetcher: low });
+ok(await O.upgrade(st3.tree, { fetcher: low }) === 0, "an anchor in a block older than the seal could be is refused");
+let zero = false; try { O.parse(Uint8Array.of(0xf0, 0x00, 0x08), d); } catch { zero = true; }
+ok(zero, "an empty append argument is refused, as standard ots tools do");
 const down = await O.stamp(d, { fetcher: async () => resp(new Uint8Array(), 500) }).catch((x) => x);
 ok(down instanceof Error, "no calendar reachable is an error, not a silent seal");
 

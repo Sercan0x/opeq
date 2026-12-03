@@ -141,10 +141,21 @@ export async function info(token) {
 }
 
 export class LastSeen {
-  constructor(file) { this.file = file; }
-  getItem(k) { const v = this.file.cache.local["ls:" + k]; return typeof v === "string" ? v : null; }
-  setItem(k, v) { this.file.change((d) => { d.local["ls:" + k] = String(v); }).catch(() => {}); }
-  removeItem(k) { this.file.change((d) => { delete d.local["ls:" + k]; }).catch(() => {}); }
+  constructor(file) { this.file = file; this.ahead = new Map(); this.last = new Map(); }
+  getItem(k) {
+    if (this.ahead.has(k)) return this.ahead.get(k);
+    const v = this.file.cache.local["ls:" + k];
+    return typeof v === "string" ? v : null;
+  }
+  put(k, v) {
+    const mark = { v };
+    this.ahead.set(k, v);
+    this.last.set(k, mark);
+    const done = () => { if (this.last.get(k) === mark) { this.last.delete(k); this.ahead.delete(k); } };
+    this.file.change((d) => { if (v === null) delete d.local["ls:" + k]; else d.local["ls:" + k] = v; }).then(done, done);
+  }
+  setItem(k, v) { this.put(k, String(v)); }
+  removeItem(k) { this.put(k, null); }
 }
 
 export function watch(file, onGone, every = 1500) {

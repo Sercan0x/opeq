@@ -2,6 +2,7 @@ import { sha256 } from "./sha256.js";
 import { ripemd160, hex, concat } from "./bitcoin.js";
 
 export const CALENDARS = ["https://a.pool.opentimestamps.org", "https://b.pool.opentimestamps.org"];
+export const UPGRADE = ["https://alice.btc.calendar.opentimestamps.org", "https://bob.btc.calendar.opentimestamps.org", "https://finney.calendar.eternitywall.com", "https://btc.calendar.catallaxy.com"];
 export const MAGIC = Uint8Array.from([0x00, 0x4f, 0x70, 0x65, 0x6e, 0x54, 0x69, 0x6d, 0x65, 0x73, 0x74, 0x61, 0x6d, 0x70, 0x73, 0x00, 0x00, 0x50, 0x72, 0x6f, 0x6f, 0x66, 0x00, 0xbf, 0x89, 0xe2, 0xe8, 0x84, 0xe8, 0x92, 0x94]);
 export const PENDING = "83dfe30d2ef90c8e";
 export const BITCOIN = "0588960d73d71901";
@@ -56,6 +57,7 @@ export function parse(bytes, msg) {
         t.ops.push({ ...op, next: node(apply(op, m), depth + 1) });
       } else if (BINARY[tag]) {
         const op = { op: BINARY[tag], arg: r.bytes(MAX_MSG) };
+        if (!op.arg.length) throw new Error("empty timestamp argument");
         t.ops.push({ ...op, next: node(apply(op, m), depth + 1) });
       } else throw new Error(`unsupported timestamp operation 0x${tag.toString(16)}`);
     };
@@ -111,7 +113,7 @@ export function walk(t, fn) { fn(t); for (const o of t.ops) walk(o.next, fn); }
 export function pendingUri(a) {
   const r = reader(a.payload);
   const u = new TextDecoder().decode(r.bytes(1000));
-  if (!r.done()) throw new Error("bad pending attestation");
+  if (!r.done() || !/^[A-Za-z0-9._/:-]+$/.test(u)) throw new Error("bad pending attestation");
   return u;
 }
 export function bitcoinHeight(a) {
@@ -122,44 +124,105 @@ export function bitcoinHeight(a) {
 }
 
 const ACCEPT = { Accept: "application/vnd.opentimestamps.v1" };
-async function post(cal, digest, fetcher) {
-  const r = await fetcher(`${cal}/digest`, { method: "POST", body: digest, headers: ACCEPT, signal: AbortSignal.timeout(15000) });
-  if (!r.ok) throw new Error(`the timestamp calendar answered ${r.status}`);
-  const b = new Uint8Array(await r.arrayBuffer());
-  if (b.length > 10000) throw new Error("the timestamp calendar answered too much");
-  return parse(b, digest);
+export const MIN_HEIGHT = 900000;
+const MAX_CHAIN = 400;
+const MAX_STORED = 24000;
+
+async function body(r, max) {
+  const len = Number(r.headers && r.headers.get ? r.headers.get("content-length") : NaN);
+  if (Number.isFinite(len) && len > max) throw new Error("the timestamp calendar answered too much");
+  if (!r.body || !r.body.getReader) {
+    const b = new Uint8Array(await r.arrayBuffer());
+    if (b.length > max) throw new Error("the timestamp calendar answered too much");
+    return b;
+  }
+  const reader = r.body.getReader();
+  const parts = [];
+  let n = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    n += value.length;
+    if (n > max) { reader.cancel().catch(() => {}); throw new Error("the timestamp calendar answered too much"); }
+    parts.push(value);
+  }
+  return concat(...parts);
 }
 
-export async function stamp(digest, { calendars = CALENDARS, fetcher = fetch } = {}) {
-  const got = await Promise.allSettled(calendars.map((c) => post(c, digest, fetcher)));
+export function chain(t) {
+  const ops = [];
+  let n = t;
+  for (;;) {
+    if (n.ops.length + n.atts.length !== 1) throw new Error("a calendar answer must be a single path");
+    if (n.atts.length) return { ops, end: n, att: n.atts[0] };
+    ops.push(n.ops[0]);
+    if (ops.length > MAX_CHAIN) throw new Error("a calendar answer is too long");
+    n = n.ops[0].next;
+  }
+}
+
+function checkPending(t, upgradeFrom) {
+  const c = chain(t);
+  if (c.att.kind !== PENDING || !upgradeFrom.includes(pendingUri(c.att)) || c.ops.length > 16) throw new Error("the calendar answered with an unexpected timestamp");
+  return t;
+}
+
+function checkAnchor(t) {
+  const c = chain(t);
+  if (c.att.kind !== BITCOIN || c.end.msg.length !== 32 || bitcoinHeight(c.att) < MIN_HEIGHT) throw new Error("the calendar answered with an unexpected anchor");
+  return t;
+}
+
+function fits(t) {
+  const b = serialize(t);
+  if (b.length > MAX_STORED) throw new Error("timestamp grew too large");
+  parse(b, t.msg);
+  return t;
+}
+
+const opts = (extra) => ({ ...extra, headers: ACCEPT, redirect: "error", signal: AbortSignal.timeout(15000) });
+
+async function post(cal, digest, fetcher, upgradeFrom) {
+  const r = await fetcher(`${cal}/digest`, opts({ method: "POST", body: digest }));
+  if (!r.ok) throw new Error(`the timestamp calendar answered ${r.status}`);
+  return checkPending(parse(await body(r, 4000), digest), upgradeFrom);
+}
+
+export async function stamp(digest, { calendars = CALENDARS, upgradeFrom = UPGRADE, fetcher = fetch } = {}) {
+  const got = await Promise.allSettled(calendars.map((c) => post(c, digest, fetcher, upgradeFrom)));
   const ok = got.filter((g) => g.status === "fulfilled").map((g) => g.value);
   if (!ok.length) throw new Error("could not reach a timestamp calendar; it tries again later");
   const t = { msg: digest, atts: [], ops: [] };
   for (const x of ok) merge(t, x);
-  return { tree: t, calendars: ok.length };
+  return { tree: fits(t), calendars: ok.length };
 }
 
-export async function upgrade(t, { calendars = CALENDARS, fetcher = fetch } = {}) {
+export async function upgrade(t, { upgradeFrom = UPGRADE, fetcher = fetch } = {}) {
   const todo = [];
   walk(t, (n) => { for (const a of n.atts) if (a.kind === PENDING) todo.push({ n, a }); });
-  let changed = 0;
-  for (const { n, a } of todo) {
-    let uri;
-    try { uri = pendingUri(a).replace(/\/$/, ""); } catch { continue; }
-    if (!calendars.includes(uri)) continue;
+  const done = await Promise.all(todo.slice(0, 4).map(async ({ n, a }) => {
     try {
-      const r = await fetcher(`${uri}/timestamp/${hex(n.msg)}`, { headers: ACCEPT, signal: AbortSignal.timeout(15000) });
-      if (!r.ok) continue;
-      const b = new Uint8Array(await r.arrayBuffer());
-      if (b.length > 20000) continue;
-      const sub = parse(b, n.msg);
-      let anchored = false;
-      walk(sub, (x) => { if (x.atts.some((y) => y.kind === BITCOIN)) anchored = true; });
-      if (!anchored) continue;
-      merge(n, sub);
-      n.atts = n.atts.filter((y) => y !== a);
+      const uri = pendingUri(a);
+      if (!upgradeFrom.includes(uri)) return null;
+      const r = await fetcher(`${uri}/timestamp/${hex(n.msg)}`, opts({}));
+      if (!r.ok) return null;
+      return { n, a, sub: checkAnchor(parse(await body(r, 20000), n.msg)) };
+    } catch { return null; }
+  }));
+  let changed = 0;
+  for (const d of done) {
+    if (!d) continue;
+    const before = serialize(t);
+    try {
+      merge(d.n, d.sub);
+      d.n.atts = d.n.atts.filter((y) => y !== d.a);
+      fits(t);
       changed++;
-    } catch {}
+    } catch {
+      const back = parse(before, t.msg);
+      t.atts = back.atts; t.ops = back.ops;
+      return changed;
+    }
   }
   return changed;
 }
@@ -171,7 +234,8 @@ export function anchors(t) {
 }
 
 export async function verify(t, blockRoot) {
-  const list = anchors(t).filter((a) => a.size === 32).sort((a, b) => a.height - b.height);
+  const seen = new Set();
+  const list = anchors(t).filter((a) => a.size === 32 && a.height >= MIN_HEIGHT).sort((a, b) => a.height - b.height).filter((a) => !seen.has(a.height) && seen.add(a.height)).slice(0, 3);
   for (const a of list) {
     try {
       const b = await blockRoot(a.height);

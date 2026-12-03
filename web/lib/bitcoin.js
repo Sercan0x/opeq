@@ -261,7 +261,7 @@ export class Esplora {
     let last = "could not reach the Bitcoin network service";
     for (let attempt = 0; attempt < 4; attempt++) {
       let r = null;
-      try { r = await fetch(this.base + path, { signal: AbortSignal.timeout(15000) }); } catch { r = null; }
+      try { r = await fetch(this.base + path, { redirect: "error", signal: AbortSignal.timeout(15000) }); } catch { r = null; }
       if (r && r.ok) return r;
       if (r && r.status !== 429 && r.status < 500) { const e = new Error(`the Bitcoin network service answered ${r.status}`); e.status = r.status; throw e; }
       last = r ? `the Bitcoin network service answered ${r.status}` : last;
@@ -305,7 +305,7 @@ export class Esplora {
   }
   async broadcast(txhex) {
     let r;
-    try { r = await fetch(this.base + "/tx", { method: "POST", body: txhex, signal: AbortSignal.timeout(20000) }); } catch { throw new Error("could not reach the Bitcoin network service to send"); }
+    try { r = await fetch(this.base + "/tx", { method: "POST", body: txhex, redirect: "error", signal: AbortSignal.timeout(20000) }); } catch { throw new Error("could not reach the Bitcoin network service to send"); }
     const text = (await r.text()).trim();
     if (!r.ok) { const e = new Error(`the network refused the transaction: ${scrub(text)}`); e.refused = r.status < 500 && r.status !== 429; throw e; }
     if (!/^[0-9a-f]{64}$/.test(text)) throw new Error("the network service returned an unexpected answer");
@@ -393,7 +393,7 @@ export class Slipstream {
   async submit(txhex, txid) {
     if (!/^([0-9a-f]{2})+$/.test(txhex)) throw new Error("bad transaction");
     let r;
-    try { r = await fetch(this.base + "/transactions", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ tx_hex: txhex }), signal: AbortSignal.timeout(20000) }); }
+    try { r = await fetch(this.base + "/transactions", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ tx_hex: txhex }), redirect: "error", signal: AbortSignal.timeout(20000) }); }
     catch { const e = new Error("could not reach the private miner service"); e.transport = true; throw e; }
     let j = null;
     try { j = await r.json(); } catch { j = null; }
@@ -408,7 +408,7 @@ export class Slipstream {
   async status(txid) {
     if (!/^[0-9a-f]{64}$/.test(txid)) throw new Error("bad transaction id");
     let r;
-    try { r = await fetch(`${this.base}/transactions/status?tx_id=${txid}`, { signal: AbortSignal.timeout(15000) }); } catch { throw new Error("could not reach the private miner service"); }
+    try { r = await fetch(`${this.base}/transactions/status?tx_id=${txid}`, { redirect: "error", signal: AbortSignal.timeout(15000) }); } catch { throw new Error("could not reach the private miner service"); }
     const j = await r.json().catch(() => null);
     if (r.status === 400 && j && j.is_success === false) return { known: false, definite: true };
     if (!r.ok || !j || !j.transaction || j.transaction.txid !== txid) throw new Error(`the private miner service answered ${r.status}`);

@@ -63,10 +63,11 @@ const b64 = (b) => { let s = ""; for (const x of b) s += String.fromCharCode(x);
 const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
 export function cleanSeals(v) {
-  const out = {};
-  if (!v || typeof v !== "object") return out;
+  const out = Object.create(null);
+  if (!v || typeof v !== "object" || Array.isArray(v)) return out;
   for (const [a, s] of Object.entries(v).slice(0, 2000)) {
-    if (typeof a !== "string" || a.length > 90 || !s || !/^[0-9a-f]{64}$/.test(s.c) || typeof s.t !== "string" || s.t.length > 40000 || !Number.isFinite(s.at)) continue;
+    if (!/^(bc|tb)1[02-9ac-hj-np-z]{20,80}$/.test(a) || !s || typeof s !== "object" || typeof s.c !== "string" || !/^[0-9a-f]{64}$/.test(s.c) || typeof s.t !== "string" || s.t.length > 40000 || !Number.isFinite(s.at)) continue;
+    try { treeOf(s); } catch { continue; }
     out[a] = { c: s.c, t: s.t, at: s.at, tried: Number.isFinite(s.tried) ? s.tried : 0, height: Number.isInteger(s.height) ? s.height : null, time: Number.isFinite(s.time) ? s.time : 0 };
   }
   return out;
