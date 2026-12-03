@@ -189,7 +189,11 @@ export class Rpc {
 
   async simulate(tx, addresses, minContextSlot = 0) {
     const b64 = btoa(String.fromCharCode(...tx));
-    const r = await this.call("simulateTransaction", [b64, { encoding: "base64", sigVerify: true, commitment: "processed", minContextSlot, accounts: { encoding: "base64", addresses: addresses.map(b58encode) } }]);
+    let r;
+    for (let i = 0; ; i++) {
+      try { r = await this.call("simulateTransaction", [b64, { encoding: "base64", sigVerify: true, commitment: "processed", minContextSlot, accounts: { encoding: "base64", addresses: addresses.map(b58encode) } }]); break; }
+      catch (e) { if (i >= 5 || !/minimum context slot/i.test(e.message)) throw e; await new Promise((res) => setTimeout(res, 400)); }
+    }
     const v = r && r.value;
     if (!r || !r.context || !(r.context.slot >= minContextSlot)) throw new Error("the RPC simulated on an older state than the balance snapshot");
     if (!v || !Array.isArray(v.accounts) || v.accounts.length !== addresses.length) throw new Error("the RPC returned a malformed simulation");
