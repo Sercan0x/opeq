@@ -116,16 +116,20 @@ function Save-Wallet([byte[]]$body) {
   throw "could not replace the wallet file"
 }
 
+function Wallet-Seq([string]$text) {
+  if (-not $text.StartsWith($Prefix)) { return -1 }
+  try { $d = $text | ConvertFrom-Json } catch { return -1 }
+  if ($null -eq $d.seq) { return 0 }
+  try { return [int64]$d.seq } catch { return -1 }
+}
+
 function Restore-Wallet() {
   if (-not (Test-Path -LiteralPath $WalletTmp)) { return }
-  $tmp = [System.IO.File]::ReadAllText($WalletTmp)
-  if (-not $tmp.StartsWith($Prefix)) { return }
-  $current = ""
-  if (Test-Path -LiteralPath $Wallet) { $current = [System.IO.File]::ReadAllText($Wallet) }
-  if ($current.StartsWith($Prefix)) {
-    try { $null = $current | ConvertFrom-Json; return } catch { }
-  }
-  try { $null = $tmp | ConvertFrom-Json } catch { return }
+  $tmpSeq = Wallet-Seq ([System.IO.File]::ReadAllText($WalletTmp))
+  if ($tmpSeq -lt 0) { return }
+  $curSeq = -1
+  if (Test-Path -LiteralPath $Wallet) { $curSeq = Wallet-Seq ([System.IO.File]::ReadAllText($Wallet)) }
+  if ($curSeq -ge 0 -and $curSeq -ge $tmpSeq) { return }
   if (Test-Path -LiteralPath $Wallet) { [System.IO.File]::Replace($WalletTmp, $Wallet, [NullString]::Value) } else { [System.IO.File]::Move($WalletTmp, $Wallet) }
 }
 
@@ -270,8 +274,6 @@ if ($Root -match '\\(Temp\d+_[^\\]+\.zip|7z[A-Za-z0-9]+|Rar\$[^\\]+)(\\|$)') {
   exit 1
 }
 if (-not (Test-Path -LiteralPath $Data)) { New-Item -ItemType Directory -Path $Data | Out-Null }
-try { Restore-Wallet } catch { }
-
 $listener = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, $Port)
 $listener.ExclusiveAddressUse = $true
 try { $listener.Start() } catch {
@@ -282,6 +284,7 @@ try { $listener.Start() } catch {
   else { Show-Message "OPEQ cannot start on this computer ($($_.Exception.Message))." }
   exit 1
 }
+try { Restore-Wallet } catch { }
 
 $check = Check-Code
 $list = (@($check.changed | Select-Object -First 20) | ForEach-Object { "<li>" + [System.Net.WebUtility]::HtmlEncode([string]$_) + "</li>" }) -join ""

@@ -52,14 +52,27 @@ function stepAlign(C, points, key, interval) {
 
 const WINDOW = 480 * 3600 * 1000;
 const fundingCache = new Map();
+const FUNDING_CACHE_MAX = 2000, FUNDING_PARALLEL = 6;
+let fundingBusy = 0;
+const fundingQueue = [];
+async function fundingSlot(fn) {
+  if (fundingBusy >= FUNDING_PARALLEL) await new Promise((r) => fundingQueue.push(r));
+  fundingBusy++;
+  try { return await fn(); }
+  finally { fundingBusy--; const next = fundingQueue.shift(); if (next) next(); }
+}
+const unpack = (a) => { const out = []; for (let i = 0; i < a.length; i += 2) out.push({ time: a[i], fundingRate: a[i + 1] }); return out; };
 async function fundingWindow(coin, start, fetchImpl) {
   const key = `${coin}|${start}`, hit = fundingCache.get(key), done = start + WINDOW < Date.now() - 2 * 3600 * 1000;
-  if (hit && (done || Date.now() - hit.at < 60000)) return hit.rows;
-  const rows = await info({ type: "fundingHistory", coin, startTime: start, endTime: start + WINDOW - 1 }, fetchImpl);
+  if (hit && (done || Date.now() - hit.at < 60000)) { fundingCache.delete(key); fundingCache.set(key, hit); return unpack(hit.rows); }
+  const rows = await fundingSlot(() => info({ type: "fundingHistory", coin, startTime: start, endTime: start + WINDOW - 1 }, fetchImpl));
   const list = Array.isArray(rows) ? rows : [];
-  if (fundingCache.size > 500) fundingCache.clear();
-  fundingCache.set(key, { at: Date.now(), rows: list });
-  return list;
+  const packed = new Float64Array(list.length * 2);
+  list.forEach((x, i) => { packed[2 * i] = Number(x.time); packed[2 * i + 1] = Number(x.fundingRate); });
+  fundingCache.delete(key);
+  fundingCache.set(key, { at: Date.now(), rows: packed });
+  while (fundingCache.size > FUNDING_CACHE_MAX) fundingCache.delete(fundingCache.keys().next().value);
+  return unpack(packed);
 }
 
 export async function mids(fetchImpl = fetch) {

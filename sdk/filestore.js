@@ -108,7 +108,28 @@ export class FileStore {
     return run;
   }
 
+  async mark(file) {
+    try {
+      const m = JSON.parse(await fs.readFile(join(this.dir, file.replace(/\.json$/, ".hwm")), "utf8"));
+      return Number.isSafeInteger(m.epoch) && Number.isSafeInteger(m.next_leaf) ? m : null;
+    } catch (e) {
+      if (e.code === "ENOENT") return null;
+      throw new Error("the key counter mark next to a wallet record is damaged, refusing to use it");
+    }
+  }
+
   async read(file) {
+    const r = await this.readRaw(file);
+    if (r && Number.isSafeInteger(r.epoch) && Number.isSafeInteger(r.next_leaf)) {
+      const m = await this.mark(file);
+      if (m && (r.epoch < m.epoch || (r.epoch === m.epoch && r.next_leaf < m.next_leaf))) {
+        throw new Error("this wallet record is older than the key counter this folder saved last (was it restored from a backup?). Signing from it could use a one-time key twice, so nothing will be signed. Recover the wallet from its 24 words in a fresh folder instead");
+      }
+    }
+    return r;
+  }
+
+  async readRaw(file) {
     let h;
     try { h = await fs.open(join(this.dir, file), C.O_RDONLY | NOFOLLOW); }
     catch (e) { if (e.code === "ENOENT") return null; if (e.code === "ELOOP") throw new Error("a wallet record is a link, refusing to read it"); throw e; }
@@ -131,11 +152,20 @@ export class FileStore {
     this.live();
     return this.serial(async () => {
       const file = name(r.id);
-      checkForward(await this.read(file), r);
+      checkForward(await this.readRaw(file), r);
       const tmp = join(this.dir, `.${randomBytes(12).toString("hex")}.tmp`);
       const h = await fs.open(tmp, C.O_WRONLY | C.O_CREAT | C.O_EXCL | NOFOLLOW, 0o600);
       try { await h.writeFile(encode(r)); await h.sync(); } finally { await h.close(); }
       try { await fs.rename(tmp, join(this.dir, file)); } catch (e) { await fs.rm(tmp, { force: true }); throw e; }
+      if (Number.isSafeInteger(r.epoch) && Number.isSafeInteger(r.next_leaf)) {
+        const m = await this.mark(file);
+        if (!m || r.epoch > m.epoch || (r.epoch === m.epoch && r.next_leaf > m.next_leaf)) {
+          const mt = join(this.dir, `.${randomBytes(12).toString("hex")}.tmp`);
+          const mh = await fs.open(mt, C.O_WRONLY | C.O_CREAT | C.O_EXCL | NOFOLLOW, 0o600);
+          try { await mh.writeFile(JSON.stringify({ epoch: r.epoch, next_leaf: r.next_leaf })); await mh.sync(); } finally { await mh.close(); }
+          try { await fs.rename(mt, join(this.dir, file.replace(/\.json$/, ".hwm"))); } catch (e) { await fs.rm(mt, { force: true }); throw e; }
+        }
+      }
       const d = await fs.open(this.dir, "r");
       try { await d.sync(); } catch {} finally { await d.close(); }
     });
@@ -143,7 +173,7 @@ export class FileStore {
 
   del(id) {
     this.live();
-    return this.serial(async () => { await fs.rm(join(this.dir, name(id)), { force: true }); });
+    return this.serial(async () => { await fs.rm(join(this.dir, name(id)), { force: true }); await fs.rm(join(this.dir, name(id).replace(/\.json$/, ".hwm")), { force: true }); });
   }
 
   async close() {

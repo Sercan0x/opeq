@@ -4,6 +4,7 @@ import { signTx1559, hexToBytes, bytesToHex } from "./evmtx.js";
 import { keccak256 } from "./keccak.js";
 import { FACTORY_RUNTIME, ACCOUNT_RUNTIME } from "./evmcode.js";
 import * as V from "./vaultstore.js";
+import { sha256 } from "./sha256.js";
 
 const enc = new TextEncoder();
 const sel = (sig) => bytesToHex(keccak256(enc.encode(sig)).slice(0, 4));
@@ -18,6 +19,8 @@ export const EXEC_GAS = 320000n;
 export const REKEY_GAS = 300000n;
 export const TOPUP_LOW = 3n;
 export const TAKEOVER_LO = 968;
+export const TAKEOVER_STEP = 1800;
+export const TAKEOVER_LEAD = 600;
 const REKEY_EXTRA = 70000n;
 const PENDING_REKEYS = 4;
 export const TOPUP_TARGET = 10n;
@@ -80,6 +83,16 @@ export class EvmRpc {
   ethCall(to, data, block = "latest") { return this.call("eth_call", [{ to, data }, block]); }
   async balance(a, block = "latest") { return BigInt(await this.call("eth_getBalance", [a, block])); }
   async code(a, block = "latest") { return await this.call("eth_getCode", [a, block]); }
+}
+
+export function takeoverPlan(now) {
+  const deadline = Math.ceil((now + TAKEOVER_LEAD) / TAKEOVER_STEP) * TAKEOVER_STEP;
+  return { deadline, leaf: TAKEOVER_LO + ((deadline / TAKEOVER_STEP) % (E.LEAVES - TAKEOVER_LO)) };
+}
+
+export function takeoverSeeds(master, chainId, account, epoch, leaf, deadline) {
+  const h = sha256(new TextEncoder().encode(`opeq/evm/takeover/v1|${chainId}|${account.toLowerCase()}|${epoch}|${leaf}|${deadline}`), master);
+  return { rnd: h.slice(0, 16), newPubSeed: h.slice(16, 32) };
 }
 
 export class EvmChain {
@@ -577,20 +590,23 @@ export class EvmChain {
     if (old && old.epoch > st.epoch) throw new Error("this browser has a newer key tree than the chain, refusing to go back");
     const mine = old && old.epoch === st.epoch && old.pub_seed === st.pubSeed ? old : null;
     const used = new Set(mine ? mine.used || [] : []);
-    const free = [];
-    for (let i = Math.max(st.next, TAKEOVER_LO); i < E.LEAVES; i++) if (!used.has(i)) free.push(i);
-    if (!free.length) throw new Error("this copy has used all its takeover keys on the current tree. Rekey from the device that signs now, or wait for a pending takeover to confirm");
-    const leaf = free[crypto.getRandomValues(new Uint32Array(1))[0] % free.length];
-    const r = { id: this.key, epoch: st.epoch, next_leaf: mine ? mine.next_leaf : 0, pub_seed: st.pubSeed, root: st.root, leaves: b64(cur.leaves), active: false, used: [...used, leaf], rekeys: mine ? mine.rekeys || [] : [] };
+    const signed = mine ? mine.takeovers || [] : [];
+    const f = await this.fees();
+    const plan = takeoverPlan(f.now);
+    if (plan.leaf < st.next) throw new Error("the network reports a key counter past the takeover keys, so nothing was signed");
+    if (used.has(plan.leaf) && !signed.some((t) => t[0] === plan.leaf && t[1] === plan.deadline)) throw new Error(`this copy already used the takeover key for this half hour on an earlier try. Try again after ${new Date(plan.deadline * 1000).toLocaleTimeString()}, or rekey from the device that signs now`);
+    const r = { id: this.key, epoch: st.epoch, next_leaf: mine ? mine.next_leaf : 0, pub_seed: st.pubSeed, root: st.root, leaves: b64(cur.leaves), active: false, used: [...new Set([...used, plan.leaf])], takeovers: [...signed.filter((t) => !(t[0] === plan.leaf && t[1] === plan.deadline)), [plan.leaf, plan.deadline]].slice(-64), rekeys: mine ? mine.rekeys || [] : [] };
     await this.put(r);
-    return this._rekey(r, leaf, hexToBytes(st.pubSeed), hexToBytes(st.root), cur.leaves, progress && ((p) => progress(0.5 + p * 0.5)), onHash);
+    const fixed = takeoverSeeds(this.master, this.id, this.account, st.epoch, plan.leaf, plan.deadline);
+    return this._rekey(r, plan.leaf, hexToBytes(st.pubSeed), hexToBytes(st.root), cur.leaves, progress && ((p) => progress(0.5 + p * 0.5)), onHash, { ...fixed, deadline: plan.deadline });
   }
 
-  async _rekey(r, leaf, pubSeed, root, leaves, progress, onHash) {
+  async _rekey(r, leaf, pubSeed, root, leaves, progress, onHash, fixed) {
     const f = await this.fees();
-    const newPubSeed = crypto.getRandomValues(new Uint8Array(16));
-    const rnd = crypto.getRandomValues(new Uint8Array(16));
-    const out = await this.run("evmSignRekey", { chainId: this.id, account: this.account, epoch: r.epoch, pubSeed, root, leaves, leaf, deadline: f.now + DEADLINE_S, rnd, newPubSeed }, progress);
+    if (fixed && (fixed.deadline <= f.now || fixed.deadline > f.now + 3600)) throw new Error("the network clock moved past this takeover window, try again");
+    const newPubSeed = fixed ? fixed.newPubSeed : crypto.getRandomValues(new Uint8Array(16));
+    const rnd = fixed ? fixed.rnd : crypto.getRandomValues(new Uint8Array(16));
+    const out = await this.run("evmSignRekey", { chainId: this.id, account: this.account, epoch: r.epoch, pubSeed, root, leaves, leaf, deadline: fixed ? fixed.deadline : f.now + DEADLINE_S, rnd, newPubSeed }, progress);
     r.rekeys = [...(r.rekeys || []), { pub_seed: bytesToHex(newPubSeed), root: bytesToHex(out.newRoot), leaves: b64(out.newLeaves) }].slice(-PENDING_REKEYS);
     await this.put(r);
     const gas = await this.gasFor(out.calldata.length, out.cost, [], REKEY_EXTRA);

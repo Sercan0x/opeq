@@ -252,7 +252,7 @@ export class Engine {
     } catch (e) {
       const d = describe(e);
       const f = new Failed(d.msg);
-      f.code = d.code; f.program = d.program; f.logs = d.logs; f.sent = true;
+      f.code = d.code; f.program = d.program; f.logs = d.logs; f.sent = true; f.fromRpc = e.fromRpc === true;
       throw f;
     }
     const started = Date.now();
@@ -382,8 +382,12 @@ export class Session {
     if (!(await this.e.passed(expiry, Number(f.at) || 0))) {
       return { state: "pending", message: `an interrupted transaction (key ${leaf}) may still go through until slot ${expiry}; wait about a minute, refresh and check the balance before sending again` };
     }
-    delete r.inflight;
-    await this.put(r);
+    if (!(await this.burnIfLive(leaf))) {
+      return { state: "pending", message: `an interrupted transaction (key ${leaf}) expired, but burning its one-time key did not confirm; add a little SOL to the fee key if it is low, then try again` };
+    }
+    const after = await this.load();
+    delete after.inflight;
+    await this.put(after);
     return { state: "expired", message: `an interrupted transaction (key ${leaf}) expired without landing` };
   }
 
@@ -440,6 +444,7 @@ export class Session {
         throw f;
       }
       if (err.expired) {
+        if (burnOnFail && !(await this.burnIfLive(leaf))) throw new Failed("the transaction expired without landing, and burning its one-time key did not confirm yet; the wallet burns it before the next send");
         await this._clearIf(leaf);
         throw new Failed("the transaction expired without landing; it can no longer execute");
       }
@@ -461,15 +466,24 @@ export class Session {
   }
 
   async burnIfLive(leaf) {
-    const st = await this.e.chainState(await this.load());
-    if (st.next > leaf) return;
-    this.e.log(`burning key ${leaf} so the failed signature can never execute`);
-    try {
-      await this._exec([], 200000, null, false, [], true);
-      this.e.log(`key ${leaf} burned`);
-    } catch (e) {
-      this.e.log(`could not burn key ${leaf} (${e.message}). Do not send again until the wallet shows this transaction as settled.`);
+    const dead = async () => {
+      const r = await this.load();
+      const st = await this.e.chainState(r);
+      return !!st && (st.epoch !== r.epoch || st.next > leaf);
+    };
+    for (let i = 0; i < 3; i++) {
+      if (await dead()) return true;
+      this.e.log(`burning key ${leaf} so the failed signature can never execute`);
+      try {
+        await this._exec([], 200000, null, false, [], true);
+        this.e.log(`key ${leaf} burned`);
+      } catch (e) {
+        this.e.log(`could not burn key ${leaf} (${e.message})`);
+      }
     }
+    if (await dead()) return true;
+    this.e.log(`key ${leaf} is not burned yet. Do not send again until the wallet shows this transaction as settled.`);
+    return false;
   }
 
   async execSize(inner, tables = []) {
@@ -609,9 +623,11 @@ export class Session {
         if (back.rekeying && Number(back.rekeying.leaf) === leaf) { delete back.rekeying; await this.put(back); }
         throw err;
       }
-      if (!M.chainSeeded(this.e.program, st.epoch + 1)) throw err;
       const after = await this.e.chainState(await this.load()).catch(() => null);
-      if (!(after && after.epoch === st.epoch + 1 && eq(after.root, s.newRoot))) throw err;
+      const landed = after && after.epoch === st.epoch + 1 && eq(after.root, s.newRoot);
+      if (!landed && err.expired && (await this.load()).active && !(await this.burnIfLive(leaf))) throw new Failed(`${err.message}. Burning the rekey's one-time key did not confirm yet; try again in a minute`);
+      if (!M.chainSeeded(this.e.program, st.epoch + 1)) throw err;
+      if (!landed) throw err;
       sig = "landed";
     }
     if (sig !== "landed" && !M.chainSeeded(this.e.program, st.epoch + 1)) {

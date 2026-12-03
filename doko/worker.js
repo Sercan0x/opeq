@@ -269,16 +269,16 @@ function detail(row) {
   };
 }
 
-function cookieValues(request) {
+function cookieValues(request, secureOnly) {
   const out = [];
   for (const part of (request.headers.get("cookie") || "").split(";")) {
     const i = part.indexOf("="), k = part.slice(0, i).trim();
-    if (k === COOKIE || k === `__Host-${COOKIE}`) out.push(part.slice(i + 1).trim());
+    if (k === `__Host-${COOKIE}` || (k === COOKIE && !secureOnly)) out.push(part.slice(i + 1).trim());
   }
   return out;
 }
 async function sessionOf(request, env) {
-  const vals = cookieValues(request);
+  const vals = cookieValues(request, new URL(request.url).protocol === "https:");
   if (vals.length !== 1) return null;
   const m = /^([0-9a-f]{12})\.([A-Za-z0-9_-]{43})$/.exec(vals[0]);
   if (!m) return null;
@@ -364,17 +364,20 @@ async function authorizeGet(url, env, request) {
   if (!JSON.parse(client.redirects).includes(redirect)) return oauthError("invalid_request", "redirect_uri is not registered for this client");
   const challenge = q.get("code_challenge") || "";
   if (!/^[A-Za-z0-9_-]{43,128}$/.test(challenge) || q.get("code_challenge_method") !== "S256") return oauthError("invalid_request", "PKCE with S256 is required");
+  if (env.CONNECT_LIMIT) { const { success } = await env.CONNECT_LIMIT.limit({ key: `authz:${request.headers.get("cf-connecting-ip") || "x"}` }); if (!success) return oauthError("slow_down", "too many sign-in attempts from this network, try again in a minute", 429); }
   const id = rand(24), state = (q.get("state") || "").slice(0, 500);
   await env.DB.prepare("INSERT INTO pending (id, data, expires) VALUES (?, ?, ?)").bind(id, JSON.stringify({ client: client.id, redirect, challenge, state }), now() + 600).run();
   const host = new URL(redirect).hostname;
   const trusted = exactClaude(new URL(redirect), env) || localCallback(new URL(redirect));
-  const known = !!(await accountFromCookie(request, env));
+  const known = await accountFromCookie(request, env);
+  const count = known ? (await env.DB.prepare("SELECT COUNT(*) AS n FROM agents_v2 WHERE account = ?").bind(known).first()).n : 0;
   const body = `<p class="tag">DOKO BY OPEQ</p><h1>Connect DOKO to ${esc(client.name)}?</h1>
 <p>It will be able to create trading agents for you, test them on real SOL prices and run them with paper money.</p>
-<ul><li>No wallet access and no real funds.</li><li>Your agents are kept on DOKO and you can see them at opeq.io.</li><li>${known ? "This adds the connection to the DOKO account already used in this browser." : "This creates a DOKO account tied to this browser."}</li></ul>
+<ul><li>No wallet access and no real funds.</li><li>Your agents are kept on DOKO and you can see them at opeq.io.</li><li>${known ? `This browser is signed in to DOKO account <span class="host">${esc(known)}</span> with ${count} agent${count === 1 ? "" : "s"}. Allow connects ${esc(client.name)} to that account.` : "This creates a DOKO account tied to this browser."}</li></ul>
+${known ? `<p class="warn">If you do not recognise that account, someone may have signed this browser in to theirs. Choose New account instead.</p>` : ""}
 <p>After you allow it, you go back to <span class="host">${esc(host)}</span>.</p>
 ${trusted ? "" : `<p class="warn">That is not a Claude address. Only allow this if you started the connection yourself.</p>`}
-<form method="post" action="/oauth/authorize"><input type="hidden" name="pending" value="${esc(id)}"><div class="row"><button class="go" name="decision" value="allow" type="submit">Allow</button><button name="decision" value="deny" type="submit">Cancel</button></div></form>`;
+<form method="post" action="/oauth/authorize"><input type="hidden" name="pending" value="${esc(id)}"><div class="row"><button class="go" name="decision" value="allow" type="submit">Allow</button>${known ? `<button name="decision" value="new" type="submit">New account</button>` : ""}<button name="decision" value="deny" type="submit">Cancel</button></div></form>`;
   return new Response(page("Connect DOKO", body), { headers: pageHeaders(new URL(redirect).origin) });
 }
 
@@ -391,11 +394,13 @@ async function authorizePost(request, env, base) {
   const back = new URL(p.redirect);
   if (p.state) back.searchParams.set("state", p.state);
   back.searchParams.set("iss", base);
-  if (form.get("decision") !== "allow") { back.searchParams.set("error", "access_denied"); return new Response(null, { status: 302, headers: { location: back.toString(), "cache-control": "no-store" } }); }
+  const decision = form.get("decision");
+  if (decision !== "allow" && decision !== "new") { back.searchParams.set("error", "access_denied"); return new Response(null, { status: 302, headers: { location: back.toString(), "cache-control": "no-store" } }); }
   const headers = { "cache-control": "no-store" };
-  let account = await accountFromCookie(request, env);
+  let account = decision === "new" ? null : await accountFromCookie(request, env);
   if (!account) {
     if (env.CONNECT_LIMIT) { const { success } = await env.CONNECT_LIMIT.limit({ key: `acct:${request.headers.get("cf-connecting-ip") || "x"}` }); if (!success) return oauthError("slow_down", "too many new accounts from this network, try again in a minute", 429); }
+    if (env.GLOBAL_LIMIT) { const { success } = await env.GLOBAL_LIMIT.limit({ key: "new-accounts" }); if (!success) return oauthError("slow_down", "DOKO is creating many accounts right now, try again in a minute", 429); }
     account = hexId();
     await env.DB.prepare("INSERT INTO accounts (id, secret, created) VALUES (?, ?, ?)").bind(account, await sha(rand(32)), now()).run();
     headers["set-cookie"] = await newSession(env, account, base.startsWith("https:"));
@@ -407,10 +412,25 @@ async function authorizePost(request, env, base) {
   return new Response(null, { status: 302, headers });
 }
 
-async function login(url, env, base) {
+const EXPIRED_LINK = `<p class="tag">DOKO BY OPEQ</p><h1>This link has expired.</h1><p>Ask Claude for a new DOKO dashboard link. Each link works once, for ten minutes.</p>`;
+async function login(url, env, base, request) {
   const c = url.searchParams.get("c") || "";
+  const row = /^[A-Za-z0-9_-]{43}$/.test(c) ? await env.DB.prepare("SELECT account, expires FROM login_codes WHERE hash = ?").bind(await sha(c)).first() : null;
+  if (!row || row.expires < now()) return new Response(page("DOKO", EXPIRED_LINK), { status: 400, headers: pageHeaders() });
+  const current = await accountFromCookie(request, env);
+  const body = `<p class="tag">DOKO BY OPEQ</p><h1>Open the DOKO dashboard?</h1>
+<p>This signs this browser in to DOKO account <span class="host">${esc(row.account)}</span>.</p>
+${current && current !== row.account ? `<p class="warn">This browser is signed in to another DOKO account, <span class="host">${esc(current)}</span>. Continuing switches it. Only continue if you asked your own Claude for this link just now.</p>` : `<p>Only continue if you asked your own Claude for this link just now.</p>`}
+<form method="post" action="/login"><input type="hidden" name="c" value="${esc(c)}"><div class="row"><button class="go" type="submit">Continue</button></div></form>`;
+  return new Response(page("DOKO", body), { headers: { ...pageHeaders(), "referrer-policy": "no-referrer" } });
+}
+async function loginPost(request, env, base) {
+  const origin = request.headers.get("origin"), fetchSite = request.headers.get("sec-fetch-site");
+  if (origin !== new URL(base).origin && !((origin === null || origin === "null") && fetchSite === "same-origin")) return new Response("cross-site request refused", { status: 403 });
+  const form = await request.formData();
+  const c = String(form.get("c") || "");
   const row = /^[A-Za-z0-9_-]{43}$/.test(c) ? await env.DB.prepare("DELETE FROM login_codes WHERE hash = ? RETURNING account, expires").bind(await sha(c)).first() : null;
-  if (!row || row.expires < now()) return new Response(page("DOKO", `<p class="tag">DOKO BY OPEQ</p><h1>This link has expired.</h1><p>Ask Claude for a new DOKO dashboard link. Each link works once, for ten minutes.</p>`), { status: 400, headers: pageHeaders() });
+  if (!row || row.expires < now()) return new Response(page("DOKO", EXPIRED_LINK), { status: 400, headers: pageHeaders() });
   return new Response(null, { status: 302, headers: { location: env.SITE_PAGE || "https://opeq.io/doko", "set-cookie": await newSession(env, row.account, base.startsWith("https:")), "cache-control": "no-store", "referrer-policy": "no-referrer" } });
 }
 async function issue(env, client, account, grant = rand(16)) {
@@ -743,6 +763,7 @@ async function mcp(request, env, base) {
       if (!TOOLS.some((t) => t.name === name)) { out.push({ jsonrpc: "2.0", id: m.id, error: { code: -32602, message: `Unknown tool: ${name}` } }); continue; }
       if (env.TOOL_LIMIT) { const { success } = await env.TOOL_LIMIT.limit({ key: account }); if (!success) { reply({ content: [{ type: "text", text: "Too many DOKO calls in a minute. Wait a moment and try again." }], isError: true }); continue; } }
       if (HEAVY.has(name) && env.HEAVY_LIMIT) { const { success } = await env.HEAVY_LIMIT.limit({ key: account }); if (!success) { reply({ content: [{ type: "text", text: "Backtests and searches are limited to 8 a minute. Wait a moment and try again." }], isError: true }); continue; } }
+      if (HEAVY.has(name) && env.GLOBAL_LIMIT) { const { success } = await env.GLOBAL_LIMIT.limit({ key: "heavy" }); if (!success) { reply({ content: [{ type: "text", text: "DOKO is running many backtests right now. Wait a minute and try again." }], isError: true }); continue; } }
       try {
         const r = await callTool(name, m.params.arguments, env, account, base);
         reply(typeof r === "string" ? { content: [{ type: "text", text: r }] } : { content: [{ type: "text", text: JSON.stringify(r, null, 1) }], structuredContent: r });
@@ -935,7 +956,8 @@ export default {
       if (path === "/oauth/token" && request.method === "POST") return await token(request, env);
       if (path === "/oauth/revoke" && request.method === "POST") return await revoke(request, env);
       if (path === "/mcp") return await mcp(request, env, base);
-      if (path === "/login" && request.method === "GET") return await login(url, env, base);
+      if (path === "/login" && request.method === "GET") return await login(url, env, base, request);
+      if (path === "/login" && request.method === "POST") return await loginPost(request, env, base);
       if (path.startsWith("/api/")) return await siteApi(request, env, path);
       if (path === "/") return Response.redirect(env.SITE_PAGE || "https://opeq.io/doko", 302);
       return new Response("Not found", { status: 404 });

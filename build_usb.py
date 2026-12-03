@@ -6,7 +6,7 @@ import shutil
 import zipfile
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
-VERSION = "1.9.1"
+VERSION = "1.9.2"
 CHECKS = os.path.join(ROOT, "web", "usb")
 USB = os.path.join(ROOT, "usb")
 SRC = os.path.join(ROOT, "build", "extension-mainnet")
@@ -40,19 +40,6 @@ REWORD = {
         ('<p class="hint">Send at least 0.01 SOL, and only SOL, never tokens, to this activation address. About 0.0015 SOL goes to rent, 0.005 SOL stays for fees and the rest moves into your wallet.</p>',
          '<ol class="steps act-steps"><li>Copy the activation address below.</li><li>From Phantom, an exchange or any other Solana wallet, send at least 0.01 SOL to that address, and only SOL, never tokens. You do this once.</li><li>When the SOL arrives, OPEQ shows it here. Then press Activate.</li></ol>\n        <p class="hint">About 0.0015 SOL pays for the setup, 0.005 SOL stays on the fee key that pays network fees, and the rest moves into your OPEQ wallet.</p>', 1),
         ('<p class="hint" id="i-bal"></p>', '<p class="hint" id="i-bal"></p>\n        <p class="act-wait" id="i-wait" role="status"></p>', 1),
-    ],
-    "lib/engine.js": [
-        ("""      if (err.expired) {
-        await this._clearIf(leaf);""", """      if (err.expired) {
-        if (burnOnFail) await this.burnIfLive(leaf);
-        await this._clearIf(leaf);""", 1),
-        ("""    delete r.inflight;
-    await this.put(r);
-    return { state: "expired",""", """    await this.burnIfLive(leaf);
-    const after = await this.load();
-    delete after.inflight;
-    await this.put(after);
-    return { state: "expired",""", 1),
     ],
     "lib/vaultstore.js": [("const PBKDF2_ITER = 600000;", "const PBKDF2_ITER = 2000000;", 1)],
     "evm.js": [

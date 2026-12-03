@@ -112,13 +112,13 @@ async function readCapped(request, max) {
   return new TextDecoder().decode(all);
 }
 
-function ip6(ip) {
+function ip6(ip, groups = 3) {
   const v4 = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(ip);
   if (v4) return v4[1];
   const [head, tail = ""] = ip.split("::");
   const h = head ? head.split(":") : [], t = tail ? tail.split(":") : [];
   const full = ip.includes("::") ? [...h, ...Array(8 - h.length - t.length).fill("0"), ...t] : h;
-  return full.slice(0, 3).map((g) => parseInt(g || "0", 16).toString(16)).join(":") + "::/48";
+  return full.slice(0, groups).map((g) => parseInt(g || "0", 16).toString(16)).join(":") + `::/${groups * 16}`;
 }
 
 async function limited(env, ip, method, evm) {
@@ -126,6 +126,7 @@ async function limited(env, ip, method, evm) {
   const send = method === "sendTransaction" || method === "simulateTransaction" || EVM_SEND.has(method);
   const key = send ? `send:${bucket}` : `${evm ? "evmread" : "read"}:${bucket}`;
   if (localLimited(key, send ? 30 : 300)) return true;
+  if (ip.includes(":") && !ip.toLowerCase().startsWith("::ffff:") && localLimited(`${send ? "send" : "read"}32:${ip6(ip.toLowerCase(), 2)}`, send ? 120 : 1200)) return true;
   if (EVM_CALL.has(method) && localLimited(`call:${bucket}`, 120)) return true;
   const binding = send ? env.SEND_LIMIT : env.LIMIT;
   if (binding && !(await binding.limit({ key })).success) return true;
@@ -142,7 +143,7 @@ export default {
     if (evm && !evmUpstreams(env, evm[1]).length) return fail(origin, 404, -32601, "network not served");
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(origin) });
     if (request.method !== "POST") return fail(origin, 405, -32600, "use POST");
-    if (origin && !allowedOrigin(origin)) return fail(null, 403, -32600, "origin not allowed");
+    if (!allowedOrigin(origin)) return fail(null, 403, -32600, "origin not allowed");
     if (!/^application\/json\b/i.test(request.headers.get("content-type") || "")) return fail(origin, 415, -32600, "use content-type application/json");
     const len = Number(request.headers.get("content-length") || 0);
     if (len > MAX_BODY) return fail(origin, 413, -32600, "request too large");

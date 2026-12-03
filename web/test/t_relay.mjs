@@ -67,6 +67,7 @@ if (live.length) {
   tamper("refund chain as a prototype key", (t) => { t.protocol.v2.orderData.inputs[0].refunds[0].chainId = "constructor"; }, /another network/);
   tamper("missing order data", (t) => { delete t.protocol; }, /no order data/);
   tamper("malformed amount", (t) => { t.protocol.v2.orderData.output.payments[0].expectedAmount = "1e30"; }, /malformed/);
+  tamper("same asset with most of it kept as fees", (t) => { const p = t.protocol.v2.orderData.output.payments[0]; p.expectedAmount = (BigInt(req.amount) / 2n).toString(); p.minimumAmount = (BigInt(req.amount) / 2n - 1000n).toString(); }, /more than 10%/);
   const ely = live.find((l) => l.req.destinationChainId === 99901 && l.req.originChainId === 8453);
   if (ely) {
     const et = (label, f, re) => { const t = clone(ely.q); f(t); throws(() => R.check(t, ely.req, now()), re, label); };

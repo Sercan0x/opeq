@@ -16,7 +16,7 @@ import * as AE from "./src/lib/agentevm.js";
 
 installLocks();
 
-export const VERSION = "0.2.0";
+export const VERSION = "0.2.1";
 
 export const NETWORKS = Object.freeze({
   mainnet: Object.freeze({ program: "HL598vrersxS5AUUV6NyzHgpSyK31xAmqMsqUhxzeKm8", genesis: "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d" }),

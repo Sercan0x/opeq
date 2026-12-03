@@ -8,7 +8,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, os.path.join(ROOT, "waitlist"))
-from store import Fail, Waitlist
+from store import Waitlist
 
 WAITLIST = Waitlist(os.path.join(ROOT, "waitlist", "dev.db"), os.environ.get("WAITLIST_SALT") or secrets.token_hex(16))
 ADMIN = os.environ.get("WAITLIST_ADMIN", "")
@@ -40,29 +40,9 @@ class NoCache(http.server.SimpleHTTPRequestHandler):
         return super().do_GET()
 
     def do_POST(self):
-        if self.path != "/api/waitlist/join":
-            return self.reply(404, {"error": "not found"})
-        origin = self.headers.get("Origin")
-        if origin and origin.split("://", 1)[-1] != self.headers.get("Host"):
-            return self.reply(403, {"error": "Requests from other sites are not allowed."})
-        try:
-            size = int(self.headers.get("Content-Length") or 0)
-        except ValueError:
-            return self.reply(400, {"error": "Bad request."})
-        if size < 0 or size > 2048:
-            return self.reply(413, {"error": "Request too large."})
-        try:
-            body = json.loads(self.rfile.read(size) or b"{}")
-            if not isinstance(body, dict):
-                raise ValueError
-        except ValueError:
-            return self.reply(400, {"error": "Bad request."})
-        try:
-            out = WAITLIST.join(body, self.client_address[0])
-        except Fail as e:
-            return self.reply(e.status, {"error": e.message, "step": e.step})
-        return self.reply(200, out)
-
+        if self.path == "/api/waitlist/join":
+            return self.reply(410, {"error": "The waitlist is closed. OPEQ is live at opeq.io."})
+        return self.reply(404, {"error": "not found"})
 
 os.chdir(os.path.join(HERE, ".."))
 http.server.ThreadingHTTPServer(("0.0.0.0", int(sys.argv[1]) if len(sys.argv) > 1 else 8790), NoCache).serve_forever()

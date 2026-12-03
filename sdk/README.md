@@ -152,6 +152,7 @@ Bring your own, two per network from different providers, over https. `rpc.opeq.
 
 ## Known limits
 
+- Next to each wallet record `FileStore` keeps a `.hwm` file with the highest key counter it saved. A record that is older than that mark (restored from a backup, say) is refused, because signing from it could use a one-time key twice. Recover from the 24 words in a fresh folder instead. Back up the 24 words, not the folder.
 - The wallet folder lock is tied to the machine, the boot and the process namespace. A lock left by another machine or container is never taken over automatically; delete it by hand only when you are sure nothing else uses the folder.
 - On EVM, a takeover (`useHere()`) picks its one-time key from the local record. If two devices take over the same account at the same moment, or a store is lost and restored, they can pick the same key. Take over from one device at a time and never restore a store from a backup.
 
@@ -164,6 +165,7 @@ node sdk/test/e2e_anvil.mjs
 node sdk/test/e2e_devnet.mjs <funded devnet keypair json>
 node sdk/test/attack.mjs
 node sdk/test/attack020.mjs
+node sdk/test/attack021.mjs
 X402_FACILITATOR=https://x402.org/facilitator node sdk/test/e2e_agent_devnet.mjs <funded devnet keypair json>
 ```
 
@@ -171,6 +173,7 @@ X402_FACILITATOR=https://x402.org/facilitator node sdk/test/e2e_agent_devnet.mjs
 - `e2e_anvil.mjs` runs a full EVM account on a local chain: setup, sends, offline verification, and a takeover from a second device.
 - `e2e_devnet.mjs` does the same on Solana devnet: activate, send, verify, rekey.
 - `attack020.mjs` covers the 0.2.0 attack round: a lying RPC blockhash, payment requests that must be refused before any funds move, receiver and signing-domain checks, hostile execute calldata, short passwords, and secrets in logs.
+- `attack021.mjs` covers the 0.2.1 round: a wallet record restored from an older copy is refused, because `FileStore` keeps a key counter mark next to each record.
 - `attack.mjs` runs the attacks from the security review: lock races between processes, symlink and permission tricks on the wallet folder, signature forgeries against the verifiers, malformed amounts and data, shared fee keys, and packing a stray wallet file.
 
 ## License

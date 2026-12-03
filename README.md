@@ -45,7 +45,7 @@ The Solana account itself:
 Install the mainnet wallet from the [Chrome Web Store](https://chromewebstore.google.com/detail/opeq-wallet/ppddghgloaomicpgkpodjenaogmhhijj), or build the extension yourself and load `build/extension-mainnet` with *Load unpacked* on `chrome://extensions`. A mainnet build checks the program, its governance and the admin vault on chain:
 
 ```
-python3 build_extension.py --net mainnet --version 1.9.1 \
+python3 build_extension.py --net mainnet --version 1.9.2 \
   --program HL598vrersxS5AUUV6NyzHgpSyK31xAmqMsqUhxzeKm8 \
   --authority 6KX8M2fwCGyMTFodAL2HE1gbhwM5vYzfia2rsjhuHPU8 \
   --gov 2UpwhLHUUS1Uqij7KVdXxLRWjt8yCssdFjB2QG4saRAj \
@@ -54,7 +54,7 @@ python3 build_extension.py --net mainnet --version 1.9.1 \
   --rpc https://api.mainnet-beta.solana.com
 ```
 
-The build is reproducible: with `--rpc https://rpc.opeq.io` instead, `build/extension-mainnet` matches the package submitted to the store for the same version file for file. To compare it with your own install, Chrome keeps the store copy in its profile folder under `Extensions/ppddghgloaomicpgkpodjenaogmhhijj/1.9.1_0` (on Windows `%LOCALAPPDATA%\Google\Chrome\User Data\Default\Extensions\...`). The store adds its own `_metadata` signature folder, adds store fields such as `update_url` to `manifest.json`, and re-encodes the icon images, so leave those out:
+The build is reproducible: with `--rpc https://rpc.opeq.io` instead, `build/extension-mainnet` matches the package submitted to the store for the same version file for file. To compare it with your own install, Chrome keeps the store copy in its profile folder under `Extensions/ppddghgloaomicpgkpodjenaogmhhijj/1.9.2_0` (on Windows `%LOCALAPPDATA%\Google\Chrome\User Data\Default\Extensions\...`). The store adds its own `_metadata` signature folder, adds store fields such as `update_url` to `manifest.json`, and re-encodes the icon images, so leave those out:
 
 ```
 diff -r --exclude=_metadata --exclude=manifest.json --exclude=icons build/extension-mainnet <installed folder>
@@ -93,7 +93,7 @@ The USB edition runs straight from a USB stick on Windows: plug it in, double-cl
 - The browser opens with `--app` and a throwaway profile in `%TEMP%` with password saving off, deleted when the window closes. Pulling the stick out closes the window.
 - The vault, the one-time key counter, the activity log and settings all live in that one file. There is no "stay unlocked" copy, the wallet locks after 3 minutes without activity or 2 minutes in the background, the vault password is stretched with 2,000,000 PBKDF2 rounds, and a custom RPC is kept for the session only.
 - `OPEQ.cmd` and `opeq.ps1` notice when they run from inside the zip and say to extract it first. The page warns when the folder sits on the computer's own drive instead of a stick, and the activation screen checks the activation address every few seconds and says when the SOL has arrived.
-- A one-time key whose transaction expired is burned on chain, so a wallet file that is later copied or rolled back cannot sign with it again. The wallet file also remembers the stick's volume serial and warns when it shows up on a different stick.
+- A one-time key whose transaction or rekey expired is burned on chain (in every edition), so once the burn lands a wallet file that is later copied or rolled back cannot sign with it again. Each save carries a counter, and if the stick was pulled in the middle of a save, OPEQ keeps whichever copy is newest when it starts. The wallet file also remembers the stick's volume serial and warns when it shows up on a different stick.
 
 ### Code check
 

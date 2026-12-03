@@ -16,7 +16,11 @@ Useful areas to look at:
 ## Scope notes
 
 - The mainnet program's upgrade authority is a single opeq wallet held by the developer, with no timelock. This is a known trust assumption.
-- Swaps rely on Jupiter's public API for routes. The wallet does not trust it: every instruction is checked and the signed transaction is simulated before it is sent.
-- If two devices both try *Use on this device* at the same time and both attempts fail to land, they can pick the same one-time key (about 1 in 256). Retry on the device you started on.
+- Swaps rely on Jupiter's public API for routes. The wallet does not trust it: every instruction is checked, the signed transaction is simulated before it is sent, and a self-transfer after the swap makes the token program itself undo the whole transaction if less than the approved minimum arrives. A swap whose simulation delivers clearly more than Jupiter quoted is refused, because a lowered quote would widen the slippage.
+- Bridges rely on Relay's API. The wallet checks the order Relay describes (receiver, amounts, refunds, fees, deadline) and builds the deposit itself, but the deposit names Relay's order id, and the wallet cannot yet recompute that id from the order. A dishonest Relay API could pair a correct-looking order with the id of a different one, so a bridge trusts api.relay.link, not only Relay's delivery.
+- Solana: if two devices both try *Use on this device* at the same time and both attempts fail to land, they can pick the same one-time key (about 1 in 256). Retry on the device you started on.
+- EVM: *Use on this device* signs a message fixed by the half hour it runs in (key, deadline and new tree all follow from the 24 words and that half hour), so every device that tries in the same half hour signs exactly the same thing. Tries in different half hours use different keys for 28 hours; after that the same key comes round, and a copy that already used it refuses. Two devices that each tried exactly 28 hours apart on a tree that never moved can still collide.
+- A sent transaction that expires without landing is burned: the wallet spends a later key so the chain's counter moves past it. Until that burn lands, restoring an older copy of the wallet file could sign the expired key again. The USB edition keeps the newest copy when a save was cut off, and the SDK refuses a record older than the counter it saved last.
+- Hashes are 16 bytes (n = 128 bits), about 2^64 work against a quantum search, the same level as SPHINCS+-128 and NIST level 1.
 - DOKO uses paper money only. It holds no keys and cannot move funds; its risks are account takeover, data between accounts and availability.
 - Never share your 24 recovery words. opeq will never ask for them.

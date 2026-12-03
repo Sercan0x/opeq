@@ -39,6 +39,8 @@ export const ASSETS = {
 };
 
 export const isSolana = (id) => id === SOLANA_ID;
+const ETH_CHAINS = new Set([1, 8453, 42161, 4663]);
+export const SAME_ASSET_LOSS_BPS = 1000n;
 
 export const DEST_REFUND = { 99901: "0xb47c4c8f73f009cc0c0d3f92b388d13e293f0b65" };
 
@@ -136,6 +138,9 @@ export function check(q, req, nowS) {
   if (!sameAddress(to, pay.currency, req.destinationCurrency)) bad("pays a different asset");
   const expected = big(pay.expectedAmount), min = big(pay.minimumAmount);
   if (expected <= 0n || min <= 0n || min > expected) bad("bad output amounts");
+  const sameAsset = (sameAddress(from, req.originCurrency, ASSETS[from].usdc && ASSETS[from].usdc.address) && sameAddress(to, req.destinationCurrency, ASSETS[to].usdc && ASSETS[to].usdc.address))
+    || (ETH_CHAINS.has(from) && ETH_CHAINS.has(to) && req.originCurrency === ZERO && req.destinationCurrency === ZERO);
+  if (sameAsset && expected * 10000n < amount * (10000n - SAME_ASSET_LOSS_BPS)) bad("the bridge would keep more than 10% of the amount as fees");
   const slip = BigInt(req.slippageTolerance);
   if (min * 1000000n < expected * (1000000n - slip * 100n - 10n)) bad("the minimum is below your slippage limit");
   if (!Number.isFinite(out.deadline) || out.deadline < nowS + 60) bad("the order expires too soon");

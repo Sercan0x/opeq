@@ -220,7 +220,7 @@ engine.log = (m) => log(m);
 
 function friendly(e) {
   let msg = String(e.message || e).slice(0, 300);
-  if (e.fromRpc) msg = `The RPC answered: ${msg.slice(0, 160)}`;
+  if (e.fromRpc) msg = `The RPC answered: ${msg.replace(/(https?:\/\/|www\.)\S*/gi, "[link removed]").slice(0, 160)}`;
   const m = /error (\d+)\)/.exec(msg);
   if (m && P.ERRORS[m[1]] && e.program === PROGRAM) msg += `: ${P.ERRORS[m[1]]}`;
   if (/insufficient lamports|0x1\b/.test(msg + (e.logs || []).join(" "))) msg += "\nNot enough SOL in the wallet for this amount.";
@@ -540,6 +540,7 @@ const tokenName = (mint) => {
   if (known) return known;
   const l = labels.get(mint);
   if (!l || /\.[a-z]{2,}$/i.test(l) || /https?:|www\./i.test(l)) return short(mint);
+  if (confusable(l) && KNOWN_NAMES.has(confusable(l))) return `${short(mint)} (fake ${l}?)`;
   return `${l} (unverified)`;
 };
 
@@ -1258,7 +1259,7 @@ function initWallet() {
         }
         for (const tx of leg.txs) {
           await J.check(rpc, leg.q, leg.ctx, leg.ix);
-          const verify = tx.includes(leg.ix.swap) ? await J.balanceGuard(rpc, leg.ctx, J.minOut(leg.q), leg.rent + (leg.ix.pump ? 5000000n : 0n), tx) : null;
+          const verify = tx.includes(leg.ix.swap) ? await J.balanceGuard(rpc, leg.ctx, J.minOut(leg.q), leg.rent + (leg.ix.pump ? 5000000n : 0n), tx, leg.q.outAmount) : null;
           try { sig = await run(plan.legs.length > 1 ? `signing swap ${li + 1} of 2` : "signing the swap", tx, topupNone, { cu: CU_JUP, tables: leg.tables, spend, verify }); }
           catch (e) {
             if (/failed in simulation/.test(e.message) && /Custom/.test(e.message) && !/6001|1771/.test(e.message + (e.logs || []).join(" "))) {

@@ -166,6 +166,7 @@ export function initSol(ctx) {
     const rows = [...reviewRows(from, to, kind, p), ["Network fee", await ctx.fee(CU_BRIDGE)]];
     const notes = [...reviewNotes(ctx, from, to, p), ...(plan.note ? [{ text: plan.note.trim() }] : [])];
     if (!(await ctx.ask({ ...ctx.tag(), title: `Bridge ${fmt(amount, asset.decimals)} ${asset.symbol} to ${NAME[to]}`, rows, notes }, "Bridge"))) return;
+    if (Math.floor(Date.now() / 1000) > p.c.deadline - 60) throw new Error("the quote expired. Nothing was signed; review the bridge again");
     ctx.log(`bridge ${fmt(amount, asset.decimals)} ${asset.symbol} to ${NAME[to]}: Relay request ${p.c.requestId}`);
     let sig;
     try { sig = await ctx.run("bridging, grinding the signature", [ix], plan, { cu: CU_BRIDGE, spend }); }

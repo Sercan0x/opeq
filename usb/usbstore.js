@@ -62,6 +62,7 @@ export class UsbFile {
     return io(async () => {
       const d = await this.read();
       fn(d);
+      d.seq = (Number.isSafeInteger(d.seq) && d.seq >= 0 ? d.seq : 0) + 1;
       await this.write(d);
     });
   }

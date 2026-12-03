@@ -1,7 +1,8 @@
 OPEQ Wallet USB (beta)
 
 Your wallet lives in the "data" folder on this USB stick, not on the computer.
-Nothing is installed. Pull the stick out and the wallet closes at once.
+Nothing is installed. Pull the stick out and the wallet closes at once, but
+close the OPEQ window first when you can.
 
 USE IT
 
@@ -16,7 +17,9 @@ USE IT
    other Solana wallet to the activation address OPEQ shows. When OPEQ says the
    SOL arrived, press Activate.
 
-Close the window or pull the stick out when you are done.
+When you are done, close the OPEQ window, wait a second, then pull the stick
+out. Pulling it while the wallet is saving can leave the stick with an older
+copy, and OPEQ picks the newest one when it starts again.
 
 PROTECT THE STICK
 

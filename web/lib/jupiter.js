@@ -1,5 +1,5 @@
 import { AMMS } from "./amms.js";
-import { SYSTEM, b58encode, eq, findPda, pubkey, u32 } from "./solana.js";
+import { SYSTEM, b58encode, eq, findPda, pubkey, u32, u64, concat } from "./solana.js";
 import * as T from "./tokens.js";
 
 export const JUP = pubkey("JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4");
@@ -22,7 +22,7 @@ async function getJson(url, init) {
   if (res.status === 429) throw new Error("Jupiter is rate limiting right now, try again in a few seconds");
   let j;
   try { j = await res.json(); } catch { throw new Error(`Jupiter answered with an error (${res.status})`); }
-  if (!res.ok || j.error) throw new Error(`Jupiter: ${String(j.error || j.message || res.status).slice(0, 140)}`);
+  if (!res.ok || j.error) throw new Error(`Jupiter answered: ${String(j.error || j.message || res.status).replace(/(https?:\/\/|www\.)\S*/gi, "[link removed]").slice(0, 140)}`);
   return j;
 }
 
@@ -68,6 +68,17 @@ export async function instructions(q, ctx) {
   return { setup, swap, cleanup, alts };
 }
 
+async function ownedIn(rpc, wallet, keys) {
+  const own = new Set((await rpc.tokenAccounts(wallet)).map((t) => t.account));
+  const uniq = [...new Map(keys.map((k) => [b58encode(k), k])).values()];
+  for (let i = 0; i < uniq.length; i += 100) {
+    const part = uniq.slice(i, i + 100);
+    const snap = await rpc.snapshot(part);
+    part.forEach((k, j) => { const a = snap[j]; if (a && a.data.length >= 165 && eq(a.data.slice(32, 64), wallet)) own.add(b58encode(k)); });
+  }
+  return own;
+}
+
 export async function check(rpc, q, ctx, ix) {
   const { wallet, inMint, outMint, inProg, outProg, amount } = ctx;
   const wsol = T.ata(wallet, T.WSOL, T.TOKEN);
@@ -109,7 +120,7 @@ export async function check(rpc, q, ctx, ix) {
     && metaIs(metas[6], outAta, false, true) && eq(metas[7][0], inMint) && eq(metas[8][0], outMint) && eq(metas[9][0], JUP);
   if (!role) throw new Error("the swap would take from or pay into an account that is not this wallet's");
   let extraWallet = false;
-  const own = new Set((await rpc.tokenAccounts(wallet)).map((t) => t.account));
+  const own = await ownedIn(rpc, wallet, metas.map((m) => m[0]));
   for (const k of [wsol, T.ata(wallet, inMint, T.TOKEN), T.ata(wallet, inMint, T.TOKEN22), T.ata(wallet, outMint, T.TOKEN), T.ata(wallet, outMint, T.TOKEN22)]) own.add(b58encode(k));
   metas.forEach(([k], i) => {
     if (eq(k, wallet) && i !== 2) extraWallet = true;
@@ -177,7 +188,11 @@ export async function buildLeg(rpc, session, from, to, amount, slip, cache) {
       }
       setup.push(i);
     }
-    const main = [ix.swap, ...ix.cleanup];
+    const outAta = T.ata(ctx.wallet, ctx.outMint, ctx.outProg);
+    const floor = amountOf(await rpc.account(outAta)) + minOut(q);
+    if (floor >= 1n << 64n) throw new Error("this swap's minimum does not fit a token amount");
+    ix.floor = [ctx.outProg, [[outAta, false, true], [ctx.outMint, false, false], [outAta, false, true], [ctx.wallet, true, false]], concat(new Uint8Array([12]), u64(floor), new Uint8Array([ti.decimals]))];
+    const main = [ix.swap, ix.floor, ...ix.cleanup];
     const tables = await tablesFor(rpc, ix.alts, cache);
     if ((await session.execSize([...setup, ...main], tables)) <= TX_LIMIT) return { q, ctx, ix, txs: [[...setup, ...main]], tables, rent };
     const creates = setup.filter((i) => eq(i[0], T.ATA_PROG)), wrap = setup.filter((i) => !eq(i[0], T.ATA_PROG));
@@ -203,11 +218,14 @@ export async function swapPlan(rpc, session, from, to, amount, slip, cache) {
 const amountOf = (a) => (a && a.data.length >= 72 ? new DataView(a.data.buffer, a.data.byteOffset + 64, 8).getBigUint64(0, true) : 0n);
 const lamportsOf = (a) => (a ? a.lamports : 0n);
 
-export async function balanceGuard(rpc, ctx, min, allowance, tx) {
+export const OVER_BPS = 400n;
+
+export async function balanceGuard(rpc, ctx, min, allowance, tx, quoted = null) {
   const { wallet, inMint, outMint, inProg, outProg, amount } = ctx;
   const inAta = T.ata(wallet, inMint, inProg), outAta = T.ata(wallet, outMint, outProg), wsol = T.ata(wallet, T.WSOL, T.TOKEN);
   const inTx = new Set(tx.flatMap(([p, ms]) => [b58encode(p), ...ms.map((m) => b58encode(m[0]))]));
-  const held = (await rpc.tokenAccounts(wallet)).map((t) => pubkey(t.account)).filter((k) => inTx.has(b58encode(k)));
+  const txKeys = tx.flatMap(([p, ms]) => [p, ...ms.map((m) => m[0])]);
+  const held = [...(await ownedIn(rpc, wallet, txKeys))].map((a) => pubkey(a)).filter((k) => inTx.has(b58encode(k)));
   const addrs = [...new Map([wallet, wsol, inAta, outAta, ...held].filter((k) => inTx.has(b58encode(k)) || eq(k, wallet)).map((k) => [b58encode(k), k])).values()];
   const fromSol = eq(inMint, T.WSOL), toSol = eq(outMint, T.WSOL);
   return async (signed) => {
@@ -229,6 +247,8 @@ export async function balanceGuard(rpc, ctx, min, allowance, tx) {
     }
     if (toSol) { if (solNet + (fromSol ? amount : 0n) < min - allowance) bad("less SOL arriving than the minimum you approved"); }
     else if (d(outAta) < min) bad("less of the output token arriving than the minimum you approved");
+    const got = toSol ? solNet + (fromSol ? amount : 0n) : d(outAta);
+    if (quoted !== null && got * 10000n > BigInt(quoted) * (10000n + OVER_BPS)) bad("clearly more arriving than Jupiter quoted, so the quote may have been lowered to widen your slippage. Get a fresh price and try again");
     addrs.forEach((k, i) => {
       if (eq(k, wallet)) return;
       const a = pre[i], b = sim.accounts[i];

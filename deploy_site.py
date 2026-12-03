@@ -25,7 +25,7 @@ HOSTS = ["opeq.io", "www.opeq.io"]
 API = "https://api.cloudflare.com/client/v4"
 BOARD_FILES = ["index.html", "board.css", "board.js", "app.html", "app.css", "app.js", "privacy.html", "privacy.css", "privacy.js", "docs.html", "docs.css", "docs.js", "guide.html", "guide.css", "scan.html", "scan.css", "scan.js", "sdk.html", "doko.html", "doko.css", "doko.js"]
 SKIP_ASSETS = {".ttf"}
-SKIP_LIB = {"pixelfont.js", "sprites.js", "waitlist.js", "dokoai.js"}
+SKIP_LIB = {"pixelfont.js", "sprites.js", "waitlist.js"}
 
 
 def read_kv(path):
@@ -169,7 +169,6 @@ def deploy(db, salt, admin, assets_jwt):
             {"type": "secret_text", "name": "SALT", "text": salt},
             {"type": "secret_text", "name": "ADMIN", "text": admin},
             {"type": "assets", "name": "ASSETS"},
-            {"type": "ratelimit", "name": "JOIN_LIMIT", "namespace_id": "4201", "simple": {"limit": 10, "period": 60}},
         ],
         "assets": {"jwt": assets_jwt, "config": {"html_handling": "auto-trailing-slash", "not_found_handling": "none", "_headers": headers}},
         "observability": {"enabled": False},

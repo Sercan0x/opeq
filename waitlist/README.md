@@ -6,7 +6,7 @@ Collects emails plus two X tasks: follow @opeqio, then post about opeq. No email
 
 Steps run in this order on the page: follow @opeqio and type your X username, post on X and paste the link, then join with your email. Steps unlock one by one. Nothing is stored until the last step, and the server refuses a sign-up that is missing any of the three.
 
-`POST /api/waitlist/join` with JSON `handle`, `url`, `email` returns `{"ok": true}`. Errors return `error` and `step` (`follow`, `post` or `email`) so the page can reopen the right step.
+The waitlist is closed: `POST /api/waitlist/join` now answers 410 and stores nothing. The rules below describe how the list was collected.
 
 `GET /api/waitlist/export` with `Authorization: Bearer <ADMIN>` returns every row as JSON.
 
