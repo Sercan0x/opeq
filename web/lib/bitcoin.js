@@ -1,0 +1,350 @@
+import { sha256 } from "./sha256.js";
+import { publicKey, sign, toBig, toBytes32 } from "./secp256k1.js";
+import { toWords } from "./mnemonic.js";
+
+const N = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;
+const enc = new TextEncoder();
+
+export const NETWORKS = {
+  main: { hrp: "bc", coin: 0, p2pkh: 0x00, p2sh: 0x05, api: "https://mempool.space/api" },
+  signet: { hrp: "tb", coin: 1, p2pkh: 0x6f, p2sh: 0xc4, api: "https://mempool.space/signet/api" },
+};
+export const GAP = 20;
+export const DUST = 294n;
+export const SEQUENCE = 0xfffffffd;
+
+const RL = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 7, 4, 13, 1, 10, 6, 15, 3, 12, 0, 9, 5, 2, 14, 11, 8, 3, 10, 14, 4, 9, 15, 8, 1, 2, 7, 0, 6, 13, 11, 5, 12, 1, 9, 11, 10, 0, 8, 12, 4, 13, 3, 7, 15, 14, 5, 6, 2, 4, 0, 5, 9, 7, 12, 2, 10, 14, 1, 3, 8, 11, 6, 15, 13];
+const RR = [5, 14, 7, 0, 9, 2, 11, 4, 13, 6, 15, 8, 1, 10, 3, 12, 6, 11, 3, 7, 0, 13, 5, 10, 14, 15, 8, 12, 4, 9, 1, 2, 15, 5, 1, 3, 7, 14, 6, 9, 11, 8, 12, 2, 10, 0, 4, 13, 8, 6, 4, 1, 3, 11, 15, 0, 5, 12, 2, 13, 9, 7, 10, 14, 12, 15, 10, 4, 1, 5, 8, 7, 6, 2, 13, 14, 0, 3, 9, 11];
+const SL = [11, 14, 15, 12, 5, 8, 7, 9, 11, 13, 14, 15, 6, 7, 9, 8, 7, 6, 8, 13, 11, 9, 7, 15, 7, 12, 15, 9, 11, 7, 13, 12, 11, 13, 6, 7, 14, 9, 13, 15, 14, 8, 13, 6, 5, 12, 7, 5, 11, 12, 14, 15, 14, 15, 9, 8, 9, 14, 5, 6, 8, 6, 5, 12, 9, 15, 5, 11, 6, 8, 13, 12, 5, 12, 13, 14, 11, 8, 5, 6];
+const SR = [8, 9, 9, 11, 13, 15, 15, 5, 7, 7, 8, 11, 14, 14, 12, 6, 9, 13, 15, 7, 12, 8, 9, 11, 7, 7, 12, 7, 6, 15, 13, 11, 9, 7, 15, 11, 8, 6, 6, 14, 12, 13, 5, 14, 13, 13, 7, 5, 15, 5, 8, 11, 14, 14, 6, 14, 6, 9, 12, 9, 12, 5, 15, 8, 8, 5, 12, 9, 12, 5, 14, 6, 8, 13, 6, 5, 15, 13, 11, 11];
+const KL = [0x00000000, 0x5a827999, 0x6ed9eba1, 0x8f1bbcdc, 0xa953fd4e];
+const KR = [0x50a28be6, 0x5c4dd124, 0x6d703ef3, 0x7a6d76e9, 0x00000000];
+const rotl = (x, n) => ((x << n) | (x >>> (32 - n))) >>> 0;
+function f(j, x, y, z) {
+  if (j < 16) return x ^ y ^ z;
+  if (j < 32) return (x & y) | (~x & z);
+  if (j < 48) return (x | ~y) ^ z;
+  if (j < 64) return (x & z) | (y & ~z);
+  return x ^ (y | ~z);
+}
+
+export function ripemd160(msg) {
+  const ml = msg.length, padded = new Uint8Array(((ml + 8) >> 6) * 64 + 64);
+  padded.set(msg);
+  padded[ml] = 0x80;
+  const dv = new DataView(padded.buffer);
+  dv.setUint32(padded.length - 8, (ml * 8) >>> 0, true);
+  dv.setUint32(padded.length - 4, Math.floor((ml * 8) / 2 ** 32), true);
+  let h = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0];
+  for (let off = 0; off < padded.length; off += 64) {
+    const x = [];
+    for (let i = 0; i < 16; i++) x.push(dv.getUint32(off + 4 * i, true));
+    let [al, bl, cl, dl, el] = h, [ar, br, cr, dr, er] = h;
+    for (let j = 0; j < 80; j++) {
+      const r = j >> 4;
+      let t = (rotl((al + f(j, bl, cl, dl) + x[RL[j]] + KL[r]) >>> 0, SL[j]) + el) >>> 0;
+      [al, el, dl, cl, bl] = [el, dl, rotl(cl, 10), bl, t];
+      t = (rotl((ar + f(79 - j, br, cr, dr) + x[RR[j]] + KR[r]) >>> 0, SR[j]) + er) >>> 0;
+      [ar, er, dr, cr, br] = [er, dr, rotl(cr, 10), br, t];
+    }
+    const t = (h[1] + cl + dr) >>> 0;
+    h = [t, (h[2] + dl + er) >>> 0, (h[3] + el + ar) >>> 0, (h[4] + al + br) >>> 0, (h[0] + bl + cr) >>> 0];
+  }
+  const out = new Uint8Array(20), ov = new DataView(out.buffer);
+  h.forEach((v, i) => ov.setUint32(4 * i, v, true));
+  return out;
+}
+
+export const hash160 = (b) => ripemd160(sha256(b));
+export const dsha = (...p) => sha256(sha256(...p));
+const concat = (...p) => { const o = new Uint8Array(p.reduce((n, x) => n + x.length, 0)); let i = 0; for (const x of p) { o.set(x, i); i += x.length; } return o; };
+export const hex = (b) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+export const unhex = (s) => { if (!/^([0-9a-f]{2})*$/i.test(s)) throw new Error("bad hex"); return Uint8Array.from(s.match(/../g) || [], (x) => parseInt(x, 16)); };
+
+const CHARSET = "qpzry9x8gf2tvdw0s3jn54khce6mua7l";
+function polymod(v) {
+  const G = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3];
+  let c = 1;
+  for (const x of v) { const b = c >> 25; c = ((c & 0x1ffffff) << 5) ^ x; for (let i = 0; i < 5; i++) if ((b >> i) & 1) c ^= G[i]; }
+  return c;
+}
+const hrpExpand = (h) => [...[...h].map((c) => c.charCodeAt(0) >> 5), 0, ...[...h].map((c) => c.charCodeAt(0) & 31)];
+function convert(data, from, to, pad) {
+  let acc = 0, bits = 0;
+  const out = [], max = (1 << to) - 1;
+  for (const v of data) {
+    if (v < 0 || v >> from) throw new Error("bad data");
+    acc = (acc << from) | v; bits += from;
+    while (bits >= to) { bits -= to; out.push((acc >> bits) & max); }
+  }
+  if (pad) { if (bits) out.push((acc << (to - bits)) & max); }
+  else if (bits >= from || ((acc << (to - bits)) & max)) throw new Error("bad padding");
+  return out;
+}
+
+export function segwitEncode(hrp, version, program) {
+  const data = [version, ...convert(program, 8, 5, true)];
+  const C = version === 0 ? 1 : 0x2bc830a3;
+  const mod = polymod([...hrpExpand(hrp), ...data, 0, 0, 0, 0, 0, 0]) ^ C;
+  const check = [0, 1, 2, 3, 4, 5].map((i) => (mod >> (5 * (5 - i))) & 31);
+  return hrp + "1" + [...data, ...check].map((d) => CHARSET[d]).join("");
+}
+
+export function segwitDecode(hrp, addr) {
+  if (addr.length > 90 || (addr !== addr.toLowerCase() && addr !== addr.toUpperCase())) throw new Error("bad address");
+  const a = addr.toLowerCase(), pos = a.lastIndexOf("1");
+  if (pos < 1 || a.slice(0, pos) !== hrp || a.length - pos < 7) throw new Error("bad address");
+  const data = [...a.slice(pos + 1)].map((c) => CHARSET.indexOf(c));
+  if (data.includes(-1)) throw new Error("bad address");
+  const res = polymod([...hrpExpand(hrp), ...data]);
+  const version = data[0];
+  if (version > 16 || res !== (version === 0 ? 1 : 0x2bc830a3)) throw new Error("bad address checksum");
+  const program = Uint8Array.from(convert(data.slice(1, -6), 5, 8, false));
+  if (program.length < 2 || program.length > 40 || (version === 0 && program.length !== 20 && program.length !== 32)) throw new Error("bad address");
+  return { version, program };
+}
+
+const B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+function b58check(s) {
+  if (!/^[1-9A-HJ-NP-Za-km-z]{25,40}$/.test(s)) throw new Error("bad address");
+  let n = 0n;
+  for (const c of s) n = n * 58n + BigInt(B58.indexOf(c));
+  const bytes = [];
+  while (n > 0n) { bytes.unshift(Number(n & 0xffn)); n >>= 8n; }
+  for (const c of s) { if (c !== "1") break; bytes.unshift(0); }
+  const b = Uint8Array.from(bytes);
+  if (b.length !== 25 || hex(dsha(b.slice(0, 21)).slice(0, 4)) !== hex(b.slice(21))) throw new Error("bad address checksum");
+  return b;
+}
+
+export function outputScript(addr, net) {
+  const n = NETWORKS[net];
+  if (addr.toLowerCase().startsWith(n.hrp + "1")) {
+    const { version, program } = segwitDecode(n.hrp, addr);
+    return concat(Uint8Array.of(version ? 0x50 + version : 0, program.length), program);
+  }
+  const b = b58check(addr);
+  if (b[0] === n.p2pkh) return concat(Uint8Array.of(0x76, 0xa9, 20), b.slice(1, 21), Uint8Array.of(0x88, 0xac));
+  if (b[0] === n.p2sh) return concat(Uint8Array.of(0xa9, 20), b.slice(1, 21), Uint8Array.of(0x87));
+  throw new Error("that is not a Bitcoin address for this network");
+}
+
+export function outputVbytes(script) {
+  return 8 + 1 + script.length;
+}
+
+export async function bip39Seed(words, passphrase = "") {
+  const key = await crypto.subtle.importKey("raw", enc.encode(words.normalize("NFKD")), "PBKDF2", false, ["deriveBits"]);
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-512", salt: enc.encode("mnemonic" + passphrase.normalize("NFKD")), iterations: 2048 }, key, 512));
+}
+
+async function hmac512(key, data) {
+  const k = await crypto.subtle.importKey("raw", key, { name: "HMAC", hash: "SHA-512" }, false, ["sign"]);
+  return new Uint8Array(await crypto.subtle.sign("HMAC", k, data));
+}
+
+export async function masterNode(seed) {
+  const I = await hmac512(enc.encode("Bitcoin seed"), seed);
+  const k = toBig(I.slice(0, 32));
+  if (k === 0n || k >= N) throw new Error("invalid master key");
+  return { key: k, chain: I.slice(32) };
+}
+
+export async function hardened(node, index) {
+  if (!Number.isInteger(index) || index < 0 || index >= 0x80000000) throw new Error("bad index");
+  const data = concat(Uint8Array.of(0), toBytes32(node.key), Uint8Array.of(...[24, 16, 8, 0].map((s) => (((index | 0x80000000) >>> s) & 0xff))));
+  const I = await hmac512(node.chain, data);
+  const il = toBig(I.slice(0, 32));
+  if (il >= N) throw new Error("invalid child key");
+  const key = (il + node.key) % N;
+  if (key === 0n) throw new Error("invalid child key");
+  return { key, chain: I.slice(32) };
+}
+
+export function compressed(priv) {
+  const [x, y] = publicKey(priv);
+  return concat(Uint8Array.of(y & 1n ? 3 : 2), toBytes32(x));
+}
+
+function der(r, s) {
+  const int = (v) => { let b = toBytes32(v); let i = 0; while (i < 31 && b[i] === 0) i++; b = b.slice(i); return b[0] & 0x80 ? concat(Uint8Array.of(0), b) : b; };
+  const R = int(r), S = int(s);
+  return concat(Uint8Array.of(0x30, R.length + S.length + 4, 2, R.length), R, Uint8Array.of(2, S.length), S);
+}
+
+const u32 = (v) => Uint8Array.of(v & 0xff, (v >>> 8) & 0xff, (v >>> 16) & 0xff, (v >>> 24) & 0xff);
+const u64 = (v) => { const b = new Uint8Array(8); let x = BigInt(v); for (let i = 0; i < 8; i++) { b[i] = Number(x & 0xffn); x >>= 8n; } return b; };
+function varint(n) {
+  if (n < 0xfd) return Uint8Array.of(n);
+  if (n <= 0xffff) return Uint8Array.of(0xfd, n & 0xff, n >> 8);
+  return concat(Uint8Array.of(0xfe), u32(n));
+}
+const txidBytes = (txid) => unhex(txid).reverse();
+
+export function sighash(tx, index, pubkeyHash, value) {
+  const outs = tx.outputs.map((o) => concat(u64(o.value), varint(o.script.length), o.script));
+  const hashPrevouts = dsha(...tx.inputs.map((i) => concat(txidBytes(i.txid), u32(i.vout))));
+  const hashSequence = dsha(...tx.inputs.map((i) => u32(i.sequence)));
+  const hashOutputs = dsha(...outs);
+  const i = tx.inputs[index];
+  const scriptCode = concat(Uint8Array.of(0x19, 0x76, 0xa9, 0x14), pubkeyHash, Uint8Array.of(0x88, 0xac));
+  return dsha(concat(u32(tx.version), hashPrevouts, hashSequence, txidBytes(i.txid), u32(i.vout), scriptCode, u64(value), u32(i.sequence), hashOutputs, u32(tx.locktime), u32(1)));
+}
+
+export function signTx(inputs, outputs) {
+  if (!inputs.length || !outputs.length) throw new Error("a transaction needs inputs and outputs");
+  const tx = { version: 2, locktime: 0, inputs: inputs.map((i) => ({ txid: i.txid, vout: i.vout, sequence: SEQUENCE })), outputs };
+  const outs = outputs.map((o) => concat(u64(o.value), varint(o.script.length), o.script));
+  const witnesses = inputs.map((i, n) => {
+    const pub = compressed(i.key);
+    const { r, s } = sign(sighash(tx, n, hash160(pub), i.value), i.key);
+    const sig = concat(der(r, s), Uint8Array.of(1));
+    return concat(Uint8Array.of(2), varint(sig.length), sig, varint(pub.length), pub);
+  });
+  const ins = inputs.map((i) => concat(txidBytes(i.txid), u32(i.vout), Uint8Array.of(0), u32(SEQUENCE)));
+  const raw = concat(u32(2), Uint8Array.of(0, 1), varint(ins.length), ...ins, varint(outs.length), ...outs, ...witnesses, u32(0));
+  const stripped = concat(u32(2), varint(ins.length), ...ins, varint(outs.length), ...outs, u32(0));
+  const weight = stripped.length * 3 + raw.length;
+  return { hex: hex(raw), txid: hex(dsha(stripped).reverse()), vsize: Math.ceil(weight / 4) };
+}
+
+export class Esplora {
+  constructor(base, pace = 250) { this.base = base.replace(/\/$/, ""); this.pace = pace; }
+  async get(path) {
+    for (let attempt = 0; ; attempt++) {
+      let r;
+      try { r = await fetch(this.base + path, { signal: AbortSignal.timeout(15000) }); }
+      catch { if (attempt < 3) { await new Promise((res) => setTimeout(res, 1500 * (attempt + 1))); continue; } throw new Error("could not reach the Bitcoin network service"); }
+      if (r.status === 429 && attempt < 6) { await new Promise((res) => setTimeout(res, 1500 * (attempt + 1))); continue; }
+      if (!r.ok) throw new Error(`the Bitcoin network service answered ${r.status}`);
+      return r.json();
+    }
+  }
+  async address(a) {
+    const j = await this.get(`/address/${a}`);
+    const s = (x) => ({ funded: Number(x.funded_txo_count) || 0, spent: Number(x.spent_txo_count) || 0, in: BigInt(x.funded_txo_sum || 0), out: BigInt(x.spent_txo_sum || 0) });
+    const c = s(j.chain_stats || {}), m = s(j.mempool_stats || {});
+    return { funded: c.funded + m.funded, spent: c.spent + m.spent, balance: c.in + m.in - c.out - m.out };
+  }
+  async utxos(a) {
+    const list = await this.get(`/address/${a}/utxo`);
+    if (!Array.isArray(list)) throw new Error("the Bitcoin network service returned a malformed coin list");
+    return list.map((u) => {
+      if (!/^[0-9a-f]{64}$/.test(u.txid) || !Number.isInteger(u.vout) || u.vout < 0 || !Number.isSafeInteger(u.value) || u.value <= 0) throw new Error("the Bitcoin network service returned a malformed coin");
+      return { txid: u.txid, vout: u.vout, value: BigInt(u.value), confirmed: !!(u.status && u.status.confirmed) };
+    });
+  }
+  async feeRate() {
+    try { const j = await this.get("/v1/fees/recommended"); const v = Number(j.halfHourFee); return Number.isFinite(v) && v >= 1 && v <= 2000 ? v : 5; } catch { return 5; }
+  }
+  async broadcast(txhex) {
+    let r;
+    try { r = await fetch(this.base + "/tx", { method: "POST", body: txhex, signal: AbortSignal.timeout(20000) }); } catch { throw new Error("could not reach the Bitcoin network service to send"); }
+    const text = (await r.text()).slice(0, 300);
+    if (!r.ok) throw new Error(`the network refused the transaction: ${text}`);
+    if (!/^[0-9a-f]{64}$/.test(text.trim())) throw new Error("the network service returned an unexpected answer");
+    return text.trim();
+  }
+}
+
+export class BtcWallet {
+  static async fromMaster(master, net = "main", api = null) {
+    if (!NETWORKS[net]) throw new Error("unknown Bitcoin network");
+    const seed = await bip39Seed(toWords(master).join(" "));
+    let node = await masterNode(seed);
+    seed.fill(0);
+    for (const i of [84, NETWORKS[net].coin, 0]) node = await hardened(node, i);
+    const w = new BtcWallet();
+    w.net = net;
+    w.api = api || new Esplora(NETWORKS[net].api);
+    w.branches = [await hardened(node, 0), await hardened(node, 1)];
+    w.cache = new Map();
+    return w;
+  }
+
+  async key(branch, index) {
+    const k = `${branch}/${index}`;
+    if (!this.cache.has(k)) {
+      const child = await hardened(this.branches[branch], index);
+      const pub = compressed(child.key);
+      this.cache.set(k, { branch, index, key: child.key, address: segwitEncode(NETWORKS[this.net].hrp, 0, hash160(pub)) });
+    }
+    return this.cache.get(k);
+  }
+
+  async scan() {
+    const out = [];
+    for (const branch of [0, 1]) {
+      let empty = 0;
+      for (let i = 0; empty < GAP && i < 10000; i++) {
+        const k = await this.key(branch, i);
+        const st = await this.api.address(k.address);
+        if (this.api.pace) await new Promise((res) => setTimeout(res, this.api.pace));
+        const used = st.funded > 0;
+        empty = used ? 0 : empty + 1;
+        out.push({ branch, index: i, address: k.address, ...st, used, exposed: st.spent > 0 && st.balance > 0n });
+      }
+    }
+    this.view = out;
+    return out;
+  }
+
+  fresh(branch) {
+    if (!this.view) throw new Error("scan the wallet first");
+    const row = this.view.find((r) => r.branch === branch && !r.used);
+    if (!row) throw new Error("no unused address found");
+    return row;
+  }
+
+  receiveAddress() { return this.fresh(0).address; }
+
+  balance() {
+    if (!this.view) throw new Error("scan the wallet first");
+    return this.view.reduce((s, r) => s + (r.balance > 0n ? r.balance : 0n), 0n);
+  }
+
+  exposed() {
+    if (!this.view) throw new Error("scan the wallet first");
+    return this.view.filter((r) => r.exposed);
+  }
+
+  async plan(to, amount, feeRate, sweep = false) {
+    if (!this.view) throw new Error("scan the wallet first");
+    const script = outputScript(to, this.net);
+    const mine = new Set(this.view.map((r) => r.address));
+    if (mine.has(to)) throw new Error("sending to one of this wallet's own addresses would reuse it; use a fresh address");
+    if (!Number.isFinite(feeRate) || feeRate < 1 || feeRate > 2000) throw new Error("fee rate must be 1 to 2000 sat/vB");
+    const holders = this.view.filter((r) => r.balance > 0n).sort((a, b) => (b.exposed - a.exposed) || (b.balance > a.balance ? 1 : -1));
+    const change = this.fresh(1);
+    const picked = [];
+    let total = 0n, inputsV = 0;
+    const vsize = (n, withChange) => Math.ceil(10.5 + n * 68 + outputVbytes(script) + (withChange ? 31 : 0));
+    for (const h of holders) {
+      const coins = await this.api.utxos(h.address);
+      const k = await this.key(h.branch, h.index);
+      for (const c of coins) { picked.push({ ...c, key: k.key, address: h.address }); total += c.value; inputsV++; }
+      if (!sweep && total >= amount + BigInt(Math.ceil(vsize(inputsV, true) * feeRate))) break;
+    }
+    if (!picked.length) throw new Error("this wallet holds no bitcoin");
+    const fee = (withChange) => BigInt(Math.ceil(vsize(picked.length, withChange) * feeRate));
+    let send = sweep ? total - fee(false) : BigInt(amount);
+    if (send < DUST) throw new Error("the amount is below what the Bitcoin network relays");
+    let rest = total - send - fee(true);
+    const outputs = [{ value: send, script }];
+    if (sweep || rest < DUST) {
+      rest = 0n;
+      if (!sweep && total - send - fee(false) < 0n) throw new Error("not enough bitcoin for this amount and fee");
+    } else outputs.push({ value: rest, script: outputScript(change.address, this.net) });
+    if (rest < 0n) throw new Error("not enough bitcoin for this amount and fee");
+    const paidFee = total - send - rest;
+    const touched = [...new Set(picked.map((p) => p.address))];
+    return { inputs: picked, outputs, fee: paidFee, send, change: rest > 0n ? change.address : null, touched, total };
+  }
+
+  async send(plan) {
+    const tx = signTx(plan.inputs, plan.outputs);
+    const id = await this.api.broadcast(tx.hex);
+    if (id !== tx.txid) throw new Error("the network service reported a different transaction id");
+    return tx;
+  }
+}
