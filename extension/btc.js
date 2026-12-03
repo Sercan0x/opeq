@@ -78,7 +78,7 @@ async function sendFlow() {
   const amount = all ? 0n : parseBtc($("b-amt").value);
   const hidden = NET.mainnet && $("b-private").checked;
   const rate = await feeRate();
-  await wallet.scan();
+  if (!wallet.scannedAt || Date.now() - wallet.scannedAt > 30000) await wallet.scan();
   const plan = await wallet.plan(to, amount, rate, all);
   const rows = [["To", to, true], ["Amount", `${fmt(plan.send)} BTC`], ["Network fee", `${fmt(plan.fee)} BTC (${rate} sat/vB)`]];
   if (plan.change) rows.push(["Change to a fresh address", plan.change, true]);
@@ -97,7 +97,7 @@ async function sendFlow() {
 
 async function secureFlow() {
   const rate = await feeRate();
-  await wallet.scan();
+  if (!wallet.scannedAt || Date.now() - wallet.scannedAt > 30000) await wallet.scan();
   const plan = await wallet.securePlan(rate);
   const hidden = NET.mainnet;
   if (!(await ui.ask({ tag: NET.mainnet ? "Bitcoin mainnet, real funds" : "Bitcoin signet, test funds", title: "Move exposed bitcoin to a fresh address",

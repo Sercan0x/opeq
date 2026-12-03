@@ -314,7 +314,14 @@ export class BtcWallet {
         if (this.api.pace) await new Promise((res) => setTimeout(res, this.api.pace));
       }
     }
+    for (const r of out.filter((x) => x.balance > 0n || (x.funded > x.spent))) {
+      const coins = await this.api.utxos(r.address);
+      r.coins = coins;
+      r.balance = coins.reduce((n, c) => n + c.value, 0n);
+      r.exposed = r.spent > 0 && r.balance > 0n;
+    }
     this.view = out;
+    this.scannedAt = Date.now();
     return out;
   }
 
@@ -349,7 +356,7 @@ export class BtcWallet {
     let total = 0n, inputsV = 0;
     const vsize = (n, withChange) => Math.ceil(10.5 + n * 68 + outputVbytes(script) + (withChange ? 31 : 0));
     for (const h of holders) {
-      const coins = await this.api.utxos(h.address);
+      const coins = h.coins || await this.api.utxos(h.address);
       const k = await this.key(h.branch, h.index);
       for (const c of coins) { picked.push({ ...c, key: k.key, address: h.address }); total += c.value; inputsV++; }
       if (!sweep && total >= amount + BigInt(Math.ceil(vsize(inputsV, true) * feeRate))) break;
@@ -378,7 +385,7 @@ export class BtcWallet {
     const inputs = [];
     for (const r of risky) {
       const k = await this.key(r.branch, r.index);
-      for (const c of await this.api.utxos(r.address)) inputs.push({ ...c, key: k.key, address: r.address });
+      for (const c of r.coins || await this.api.utxos(r.address)) inputs.push({ ...c, key: k.key, address: r.address });
     }
     const total = inputs.reduce((s, i) => s + i.value, 0n);
     const fee = BigInt(Math.ceil((10.5 + inputs.length * 68 + 31) * feeRate));
