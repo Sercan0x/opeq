@@ -12,6 +12,7 @@ import { balRow, held, repaint } from "./balrow.js";
 import { b58encode } from "./lib/solana.js";
 import { factoryAddress as msFactoryAddress } from "./lib/evmmultisig.js";
 import { approveCall, readAllowance } from "./lib/agentevm.js";
+import * as BTC from "./btc.js";
 
 const $ = (id) => document.getElementById(id);
 const store = new IdbStore("opeq-evm");
@@ -40,8 +41,9 @@ const CHAIN_KEY = "opeq:chain";
 const COLORS = { 1: "#627eea", 8453: "#0052ff", 84532: "#0052ff", 42161: "#28a0f0", 421614: "#28a0f0", 4663: "#ccff00", 99901: "#97fce4", 11155111: "#627eea" };
 let picked = "sol";
 function net() { return NETS.find((n) => String(n.chainId) === picked) || NETS[0]; }
-const evmOn = () => picked !== "sol";
-const CHOICES = () => [{ v: "sol", name: "Solana", tag: NET.mainnet ? "" : "devnet", sol: true }, ...NETS.map((n) => ({ v: String(n.chainId), name: n.name.replace(/ Sepolia$/, "").replace(/ Chain$/, ""), tag: /sepolia|test/i.test(n.name) ? "testnet" : "", color: COLORS[n.chainId] || "#8a96a8" }))];
+const evmOn = () => picked !== "sol" && picked !== "btc";
+const btcOn = () => picked === "btc";
+const CHOICES = () => [{ v: "sol", name: "Solana", tag: NET.mainnet ? "" : "devnet", sol: true }, ...($("btc-view") ? [{ v: "btc", name: "Bitcoin", tag: NET.mainnet ? "" : "signet", color: "#f7931a" }] : []), ...NETS.map((n) => ({ v: String(n.chainId), name: n.name.replace(/ Sepolia$/, "").replace(/ Chain$/, ""), tag: /sepolia|test/i.test(n.name) ? "testnet" : "", color: COLORS[n.chainId] || "#8a96a8" }))];
 
 const LOGOS = { 1: "eth", 11155111: "eth", 8453: "base", 84532: "base", 42161: "arb", 421614: "arb", 4663: "hood" };
 
@@ -52,8 +54,9 @@ function icon(el, c) {
 }
 
 function mode() {
-  $("v-wallet").classList.toggle("evm-mode", evmOn());
+  $("v-wallet").classList.toggle("evm-mode", picked !== "sol");
   hide("evm-view", !evmOn());
+  if ($("btc-view")) hide("btc-view", !btcOn());
 }
 
 function explorer(kind, v) { return `${net().explorer}/${kind}/${v}`; }
@@ -144,6 +147,7 @@ function clearCard() {
 export function stop() {
   if (chain) { if (chain.master) chain.master.fill(0); chain.fee = 0n; }
   chain = null; status = null; tokens = []; loading = null;
+  BTC.close();
   if (!available()) return;
   clearCard();
 }
@@ -409,9 +413,10 @@ function bind() {
   paint();
   mode();
   const tryOpen = () => {
-    if (!evmOn() || !ui.session() || $("v-wallet").classList.contains("hidden")) return;
+    if (picked === "sol" || !ui.session() || $("v-wallet").classList.contains("hidden")) return;
     if (ui.busy()) { setTimeout(tryOpen, 400); return; }
-    ui.guard("e-err", null, open);
+    if (btcOn()) ui.guard("b-err", null, BTC.open);
+    else ui.guard("e-err", null, open);
   };
   const close = (focus) => { hide("chain-menu", true); btn.setAttribute("aria-expanded", "false"); document.removeEventListener("pointerdown", outside, true); if (focus) btn.focus(); };
   const outside = (e) => { if (!$("chainbar").contains(e.target)) close(false); };
@@ -423,6 +428,7 @@ function bind() {
     $("e-ok").textContent = $("e-err").textContent = "";
     if (chain && chain.master) chain.master.fill(0);
     chain = null; status = null; tokens = [];
+    BTC.close();
     clearCard();
     paint();
     mode();
@@ -616,6 +622,7 @@ export function init(api) {
     return;
   }
   ui = api;
+  BTC.init(api);
   bind();
   if (NET.bridge && $("e-br")) {
     BR.initEvm({

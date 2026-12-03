@@ -133,6 +133,34 @@
     </div>
 
     <div class="view hidden" id="v-wallet">
+  <section class="evm-view btc-view hidden" id="btc-view" aria-label="Bitcoin">
+    <div class="cpu">
+      <div class="cpu-pins" aria-hidden="true"></div>
+      <div class="cpu-die">
+        <p class="silk-line mono"><span class="chain-slot">BITCOIN <em id="b-net"></em></span><span class="tag">ONE-TIME ADDRESSES</span><span class="vh" id="b-state">…</span></p>
+        <p class="bal"><span id="b-bal">…</span><small>BTC</small></p>
+        <div id="b-load" class="hidden"><p class="hint">Deriving your Bitcoin keys from your words…</p></div>
+        <div id="b-main" class="hidden">
+          <div class="addr-row"><p class="mono addr" id="b-addr"></p><button class="icon-btn small" id="b-copy" type="button" title="Copy Bitcoin address"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg></button><button class="icon-btn small" id="b-refresh" type="button" title="Refresh"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5"/></svg></button></div>
+        </div>
+      </div>
+    </div>
+    <div class="rw urgent hidden" id="b-exp" role="status"><p id="b-exp-text"></p><button class="btn btn-sm rw-go" id="b-exp-go" type="button">Move to a fresh address</button></div>
+    <p class="ok" id="b-ok"></p><p class="err" id="b-err" role="alert"></p>
+    <p class="hint ev-last hidden" id="b-last"><span id="b-last-text"></span> <a id="b-last-link" rel="noopener noreferrer" target="_blank">View on mempool.space</a> <button class="btn btn-quiet btn-sm hidden" id="b-track" type="button">Check status</button></p>
+    <div class="card" id="b-send">
+      <h2 class="silk"><span>PCIE_B</span><b>send bitcoin</b></h2>
+      <label class="f" for="b-to">To address</label><input type="text" id="b-to" spellcheck="false" autocomplete="off" placeholder="bc1…">
+      <label class="f" for="b-amt">Amount in BTC</label><input type="text" id="b-amt" inputmode="decimal" autocomplete="off" placeholder="0.001">
+      <label class="chk"><input type="checkbox" id="b-max"> Send everything</label>
+      <label class="chk" id="b-private-row"><input type="checkbox" id="b-private" checked> Send privately to a miner (slower, keeps your key hidden until it is mined)</label>
+      <div class="row"><button class="btn btn-solid" id="b-send-go" type="button">Review send</button></div>
+    </div>
+    <div class="card" id="b-recv">
+      <p class="hint">Each address receives once and is emptied in one spend. Change always goes to a new address, so no coin waits behind a public key. A quantum computer has nothing to aim at while your bitcoin sits still.</p>
+      <div class="row"><a class="btn btn-quiet btn-sm" id="b-explorer" rel="noopener noreferrer" target="_blank">View on mempool.space</a></div>
+    </div>
+  </section>
     <section class="evm-view hidden" id="evm-view" aria-label="EVM account">
       <div class="cpu" id="e-cpu">
         <div class="cpu-pins" aria-hidden="true"></div>

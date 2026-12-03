@@ -111,7 +111,7 @@
 .chain-menu li[aria-selected="true"] { color: #fff; }
 .chain-menu li[aria-selected="true"]::after { content: ""; flex: 0 0 auto; width: 9px; height: 5px; margin: 0 2px 3px 4px; border-left: 2px solid var(--ice); border-bottom: 2px solid var(--ice); transform: rotate(-45deg); }
 .chain-menu li:not(:has(.chain-tag))[aria-selected="true"]::after { margin-left: auto; }
-#v-wallet.evm-mode > :not(#chainbar):not(#evm-view):not(.bus):not(#w-lock) { display: none !important; }
+#v-wallet.evm-mode > :not(#chainbar):not(#evm-view):not(#btc-view):not(.bus):not(#w-lock) { display: none !important; }
 .evm-view { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .evm-view > *, .evm-view .cpu-die, .evm-view #e-main { min-width: 0; }
 .evm-view.hidden { display: none; }
@@ -206,3 +206,7 @@ body[data-mode="popup"] #e-dock .card { padding: 4px 14px 14px; }
 .sf-step .row { margin-top: 6px; }
 #sq-box .addr-row, #sq-view .addr-row, #sf-v .addr-row { display: flex; align-items: center; gap: 8px; }
 #sq-box .addr-row .addr, #sq-view .addr-row .addr, #sf-v .addr-row .addr { flex: 1; min-width: 0; margin: 0; word-break: break-all; }
+
+.chk { display: flex; gap: 8px; align-items: flex-start; margin: 10px 0 0; font-size: 13px; line-height: 1.4; color: var(--muted); cursor: pointer; }
+.chk input { margin: 2px 0 0; accent-color: #f7931a; }
+.btc-view .chain-slot em { font-style: normal; color: var(--muted); margin-left: 6px; }

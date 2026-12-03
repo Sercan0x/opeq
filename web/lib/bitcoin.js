@@ -367,6 +367,22 @@ export class BtcWallet {
     return { inputs: picked, outputs, fee: paidFee, send, change: rest > 0n ? change.address : null, touched, total };
   }
 
+  async securePlan(feeRate) {
+    const risky = this.exposed();
+    if (!risky.length) throw new Error("no coin in this wallet is exposed");
+    if (!Number.isFinite(feeRate) || feeRate < 1 || feeRate > 2000) throw new Error("fee rate must be 1 to 2000 sat/vB");
+    const to = this.fresh(1);
+    const inputs = [];
+    for (const r of risky) {
+      const k = await this.key(r.branch, r.index);
+      for (const c of await this.api.utxos(r.address)) inputs.push({ ...c, key: k.key, address: r.address });
+    }
+    const total = inputs.reduce((s, i) => s + i.value, 0n);
+    const fee = BigInt(Math.ceil((10.5 + inputs.length * 68 + 31) * feeRate));
+    if (total - fee < DUST) throw new Error("the exposed coins are worth less than the fee to move them");
+    return { inputs, outputs: [{ value: total - fee, script: outputScript(to.address, this.net) }], fee, send: total - fee, change: null, to: to.address, touched: risky.map((r) => r.address), total };
+  }
+
   async send(plan, { private: hidden = false, miner = null } = {}) {
     const tx = signTx(plan.inputs, plan.outputs);
     if (hidden) {
