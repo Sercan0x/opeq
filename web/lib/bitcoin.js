@@ -9,7 +9,7 @@ export const NETWORKS = {
   main: { hrp: "bc", coin: 0, p2pkh: 0x00, p2sh: 0x05, api: "https://mempool.space/api" },
   signet: { hrp: "tb", coin: 1, p2pkh: 0x6f, p2sh: 0xc4, api: "https://mempool.space/signet/api" },
 };
-export const GAP = 20;
+export const GAP = [10, 5];
 export const DUST = 294n;
 export const SEQUENCE = 0xfffffffd;
 
@@ -298,17 +298,20 @@ export class BtcWallet {
     return this.cache.get(k);
   }
 
-  async scan() {
+  async scan(progress) {
     const out = [];
+    const BATCH = 5;
     for (const branch of [0, 1]) {
       let empty = 0;
-      for (let i = 0; empty < GAP && i < 10000; i++) {
-        const k = await this.key(branch, i);
-        const st = await this.api.address(k.address);
+      for (let i = 0; empty < GAP[branch] && i < 10000; i += BATCH) {
+        const keys = await Promise.all(Array.from({ length: BATCH }, (_, j) => this.key(branch, i + j)));
+        const stats = await Promise.all(keys.map((k) => this.api.address(k.address)));
+        keys.forEach((k, j) => {
+          const st = stats[j], used = st.funded > 0;
+          if (empty < GAP[branch]) { empty = used ? 0 : empty + 1; out.push({ branch, index: i + j, address: k.address, ...st, used, exposed: st.spent > 0 && st.balance > 0n }); }
+        });
+        if (progress) progress(out.length);
         if (this.api.pace) await new Promise((res) => setTimeout(res, this.api.pace));
-        const used = st.funded > 0;
-        empty = used ? 0 : empty + 1;
-        out.push({ branch, index: i, address: k.address, ...st, used, exposed: st.spent > 0 && st.balance > 0n });
       }
     }
     this.view = out;

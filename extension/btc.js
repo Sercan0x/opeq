@@ -30,6 +30,7 @@ export async function open() {
   if (loading) return loading;
   loading = (async () => {
     hide("b-load", false);
+    $("b-load-text").textContent = "Deriving your Bitcoin keys from your words…";
     try {
       wallet = await BtcWallet.fromMaster(s.master, NETNAME);
       vault = s.id;
@@ -42,7 +43,9 @@ export async function open() {
 async function refresh() {
   if (!wallet) return;
   $("b-state").textContent = "checking";
-  await wallet.scan();
+  hide("b-load", false);
+  try { await wallet.scan((n) => { $("b-load-text").textContent = `Checking your Bitcoin addresses… ${n}`; }); }
+  finally { hide("b-load", true); }
   $("b-bal").textContent = fmt(wallet.balance());
   const recv = wallet.receiveAddress();
   $("b-addr").textContent = recv;
@@ -117,6 +120,7 @@ export function init(u) {
   ui = u;
   if (!$("btc-view")) return;
   $("b-net").textContent = NETWORKS[NETNAME].hrp === "bc" ? "" : "signet";
+  $("b-to").placeholder = `${NETWORKS[NETNAME].hrp}1…`;
   hide("b-private-row", !NET.mainnet);
   $("b-copy").addEventListener("click", (e) => ui.copyTo(e.currentTarget, $("b-addr").textContent, "Bitcoin address copied"));
   $("b-refresh").addEventListener("click", () => ui.guard("b-err", null, refresh));
