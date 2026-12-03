@@ -35,7 +35,7 @@ for (const a of plan.touched) {
   ok(row && row.balance === 0n && row.spent > 0, `address ${a} was emptied completely by the spend`);
 }
 const ch = plan.change && after.view.find((r) => r.address === plan.change);
-ok(!plan.change || (ch && ch.balance > 0n && ch.branch === 1 && ch.spent === 0), "the change landed on a fresh change address that has never spent");
+ok(!plan.change || (ch && ch.balance + ch.incoming > 0n && ch.branch === 1 && ch.spent === 0), "the change landed on a fresh change address that has never spent");
 ok(after.exposed().length === 0, "no coin in the wallet sits behind a public key");
 ok(after.receiveAddress() !== before[0] && !plan.touched.includes(after.receiveAddress()), "the next receive address is a new one");
 console.log(`\n${pass} passed, ${fail} failed`);

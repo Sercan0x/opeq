@@ -263,7 +263,7 @@ export class Esplora {
       let r = null;
       try { r = await fetch(this.base + path, { signal: AbortSignal.timeout(15000) }); } catch { r = null; }
       if (r && r.ok) return r;
-      if (r && r.status !== 429 && r.status < 500) throw new Error(`the Bitcoin network service answered ${r.status}`);
+      if (r && r.status !== 429 && r.status < 500) { const e = new Error(`the Bitcoin network service answered ${r.status}`); e.status = r.status; throw e; }
       last = r ? `the Bitcoin network service answered ${r.status}` : last;
       await new Promise((res) => setTimeout(res, 800 * (attempt + 1)));
     }
@@ -300,7 +300,7 @@ export class Esplora {
     let r;
     try { r = await fetch(this.base + "/tx", { method: "POST", body: txhex, signal: AbortSignal.timeout(20000) }); } catch { throw new Error("could not reach the Bitcoin network service to send"); }
     const text = (await r.text()).trim();
-    if (!r.ok) throw new Error(`the network refused the transaction: ${scrub(text)}`);
+    if (!r.ok) { const e = new Error(`the network refused the transaction: ${scrub(text)}`); e.refused = r.status < 500 && r.status !== 429; throw e; }
     if (!/^[0-9a-f]{64}$/.test(text)) throw new Error("the network service returned an unexpected answer");
     return text;
   }
@@ -311,26 +311,39 @@ export class Network {
     this.list = bases.map((b) => (typeof b === "string" ? new Esplora(b, 0) : b));
     this.pace = pace;
   }
-  async both(fn) {
+  async each(fn) {
     const r = await Promise.allSettled(this.list.map(fn));
-    const ok = r.filter((x) => x.status === "fulfilled").map((x) => x.value);
-    if (!ok.length) throw r[0].reason;
+    return r.map((x) => (x.status === "fulfilled" ? { ok: true, value: x.value } : { ok: false, error: x.reason }));
+  }
+  async both(fn) {
+    const r = await this.each(fn);
+    const ok = r.filter((x) => x.ok).map((x) => x.value);
+    if (!ok.length) throw r[0].error;
     return ok;
   }
-  async address(a) {
-    const all = await this.both((e) => e.address(a));
-    return { funded: Math.max(...all.map((x) => x.funded)), spent: Math.max(...all.map((x) => x.spent)), balance: all[0].balance };
+  async address(a, strict = false) {
+    const r = await this.each((e) => e.address(a));
+    const ok = r.filter((x) => x.ok).map((x) => x.value);
+    if (!ok.length || (strict && ok.length !== r.length)) throw (r.find((x) => !x.ok) || {}).error || new Error("could not reach the Bitcoin network");
+    const pick = strict ? Math.min : Math.max;
+    return { funded: pick(...ok.map((x) => x.funded)), spent: pick(...ok.map((x) => x.spent)), balance: ok[0].balance, complete: ok.length === r.length };
   }
-  async utxos(a) {
-    const all = await this.both((e) => e.utxos(a));
+  async coins(a) {
+    const r = await this.each((e) => e.utxos(a));
+    const ok = r.filter((x) => x.ok).map((x) => x.value);
+    if (!ok.length) throw r[0].error;
+    const key = (c) => `${c.txid}:${c.vout}:${c.value}`;
+    const sets = ok.map((l) => new Set(l.map(key)));
+    const agreed = sets.every((s) => s.size === sets[0].size && [...s].every((k) => sets[0].has(k)));
     const seen = new Map();
-    for (const list of all) for (const c of list) {
+    for (const l of ok) for (const c of l) {
       const k = `${c.txid}:${c.vout}`;
       const prev = seen.get(k);
-      if (!prev || c.value > prev.value) seen.set(k, c);
+      seen.set(k, prev ? { ...prev, confirmed: prev.confirmed && c.confirmed } : c);
     }
-    return [...seen.values()];
+    return { coins: [...seen.values()], agreed, complete: ok.length === r.length };
   }
+  async utxos(a) { return (await this.coins(a)).coins; }
   async txHex(txid) {
     let err = null;
     for (const e of this.list) { try { return await e.txHex(txid); } catch (x) { err = x; } }
@@ -338,20 +351,24 @@ export class Network {
   }
   async feeRate() {
     const all = await this.both((e) => e.feeRate()).catch(() => { throw new Error("could not get a fee rate from the Bitcoin network; try again in a minute"); });
-    return Math.min(Math.ceil(Math.min(...all)), MAX_FEE_RATE);
+    return Math.min(Math.ceil(Math.max(...all)), MAX_FEE_RATE);
   }
   async broadcast(txhex) {
     let err = null;
-    for (const e of this.list) { try { return await e.broadcast(txhex); } catch (x) { err = x; if (/refused the transaction/.test(x.message)) throw x; } }
+    for (const e of this.list) { try { return await e.broadcast(txhex); } catch (x) { err = x; if (x.refused) throw x; } }
     throw err;
   }
-  async outspent(txid, vout) {
-    const all = await this.both((e) => e.get(`/tx/${txid}/outspend/${vout}`));
-    return all.some((j) => j && j.spent === true);
+  async outspent(txid, vout, strict = false) {
+    const r = await this.each((e) => e.get(`/tx/${txid}/outspend/${vout}`));
+    const ok = r.filter((x) => x.ok).map((x) => x.value);
+    if (!ok.length || (strict && ok.length !== r.length)) throw (r.find((x) => !x.ok) || {}).error || new Error("could not reach the Bitcoin network");
+    return strict ? ok.every((j) => j && j.spent === true) : ok.some((j) => j && j.spent === true);
   }
   async status(txid) {
-    for (const e of this.list) { try { const j = await e.get(`/tx/${txid}/status`); return { known: true, confirmed: j.confirmed === true }; } catch {} }
-    return { known: false };
+    const r = await this.each((e) => e.get(`/tx/${txid}/status`));
+    const hit = r.find((x) => x.ok);
+    if (hit) return { known: true, confirmed: hit.value.confirmed === true };
+    return { known: false, definite: r.every((x) => x.error && x.error.status === 404) };
   }
 }
 
@@ -363,10 +380,14 @@ export class Slipstream {
     if (!/^([0-9a-f]{2})+$/.test(txhex)) throw new Error("bad transaction");
     let r;
     try { r = await fetch(this.base + "/transactions", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ tx_hex: txhex }), signal: AbortSignal.timeout(20000) }); }
-    catch { throw new Error("could not reach the private miner service"); }
+    catch { const e = new Error("could not reach the private miner service"); e.transport = true; throw e; }
     let j = null;
     try { j = await r.json(); } catch { j = null; }
-    if (!r.ok || !j || j.status !== "success") throw new Error(`the private miner service refused the transaction: ${scrub((j && j.message) || r.status)}`);
+    if (!r.ok || !j || j.status !== "success") {
+      const e = new Error(`the private miner service refused the transaction: ${scrub((j && j.message) || r.status)}`);
+      if (r.status >= 500 || r.status === 429 || !j) e.transport = true; else e.refused = true;
+      throw e;
+    }
     if (String(j.message).trim() !== txid) throw new Error("the private miner service reported a different transaction id");
     return txid;
   }
@@ -375,11 +396,15 @@ export class Slipstream {
     let r;
     try { r = await fetch(`${this.base}/transactions/status?tx_id=${txid}`, { signal: AbortSignal.timeout(15000) }); } catch { throw new Error("could not reach the private miner service"); }
     const j = await r.json().catch(() => null);
-    if (!r.ok || !j || !j.transaction || j.transaction.txid !== txid) return { known: false };
+    if (r.status === 400 && j && j.is_success === false) return { known: false, definite: true };
+    if (!r.ok || !j || !j.transaction || j.transaction.txid !== txid) throw new Error(`the private miner service answered ${r.status}`);
     const st = j.transaction.status || {};
     return { known: true, confirmed: st.confirmed === true, height: Number.isInteger(st.block_height) ? st.block_height : null, nextBlock: j.is_next_block === true };
   }
 }
+
+const OUTPOINT = /^[0-9a-f]{64}:\d{1,6}$/;
+const MAX_SCAN = 200;
 
 export class BtcWallet {
   static async fromMaster(master, net = "main", api = null) {
@@ -396,7 +421,8 @@ export class BtcWallet {
     w.cache = new Map();
     w.verified = new Map();
     w.pending = [];
-    w.onPending = null;
+    w.revealed = new Set();
+    w.store = null;
     return w;
   }
 
@@ -407,11 +433,27 @@ export class BtcWallet {
     this.view = null;
   }
 
-  setPending(list) {
-    this.pending = Array.isArray(list) ? list.filter((p) => p && /^[0-9a-f]{64}$/.test(p.txid) && Array.isArray(p.inputs)) : [];
+  cleanPending(list) {
+    const now = Date.now();
+    return (Array.isArray(list) ? list : []).filter((p) => p && /^[0-9a-f]{64}$/.test(p.txid) && Array.isArray(p.inputs) && p.inputs.length && p.inputs.every((o) => typeof o === "string" && OUTPOINT.test(o))
+      && (p.change === null || p.change === undefined || (typeof p.change === "string" && p.change.length <= 90)) && Number.isFinite(p.at))
+      .map((p) => ({ txid: p.txid, inputs: p.inputs.slice(0, 500), change: p.change || null, at: Math.min(p.at, now), sentPrivately: p.sentPrivately === true }));
   }
 
-  savePending() { if (this.onPending) this.onPending(this.pending.slice()); }
+  setPending(list) { this.pending = this.cleanPending(list); }
+
+  sync() {
+    if (!this.store) return;
+    this.pending = this.cleanPending(this.store.loadPending());
+    const r = this.store.loadRevealed();
+    this.revealed = new Set((Array.isArray(r) ? r : []).filter((a) => typeof a === "string" && a.length <= 90));
+  }
+
+  persist() {
+    if (!this.store) return;
+    this.store.savePending(this.pending);
+    this.store.saveRevealed([...this.revealed]);
+  }
 
   async key(branch, index) {
     if (!this.branches) throw new Error("the wallet locked");
@@ -426,36 +468,47 @@ export class BtcWallet {
   }
 
   async scan(progress) {
+    this.sync();
     const out = [];
     const BATCH = 3;
     const pendingChange = new Set(this.pending.map((p) => p.change).filter(Boolean));
     for (const branch of [0, 1]) {
       let empty = 0;
-      for (let i = 0; empty < GAP[branch] && i < 10000; i += BATCH) {
+      for (let i = 0; empty < GAP[branch] && i < MAX_SCAN; i += BATCH) {
         const keys = await Promise.all(Array.from({ length: BATCH }, (_, j) => this.key(branch, i + j)));
         const stats = await Promise.all(keys.map((k) => this.api.address(k.address)));
         keys.forEach((k, j) => {
-          const st = stats[j], used = st.funded > 0 || pendingChange.has(k.address);
-          if (empty < GAP[branch]) { empty = used ? 0 : empty + 1; out.push({ branch, index: i + j, address: k.address, funded: st.funded, spent: st.spent, used, coins: [], balance: 0n, exposed: false }); }
+          const st = stats[j], used = st.funded > 0 || pendingChange.has(k.address) || this.revealed.has(k.address);
+          if (empty < GAP[branch]) { empty = used ? 0 : empty + 1; out.push({ branch, index: i + j, address: k.address, funded: st.funded, spent: st.spent, used, coins: [], balance: 0n, incoming: 0n, exposed: false, disputed: false, unavailable: false }); }
         });
         if (progress) progress(out.length);
         if (this.api.pace) await new Promise((res) => setTimeout(res, this.api.pace));
       }
     }
-    const live = new Set();
+    const live = new Set(), unsure = new Set();
     for (const r of out.filter((x) => x.funded > 0)) {
-      r.coins = await this.api.utxos(r.address);
+      try {
+        const got = this.api.coins ? await this.api.coins(r.address) : { coins: await this.api.utxos(r.address), agreed: true, complete: true };
+        r.coins = got.coins;
+        r.disputed = !got.agreed || !got.complete;
+      } catch { r.unavailable = true; r.coins = []; }
+      if (r.unavailable || r.disputed) unsure.add(r.address);
       for (const c of r.coins) live.add(`${c.txid}:${c.vout}`);
       if (this.api.pace) await new Promise((res) => setTimeout(res, this.api.pace));
     }
-    const before = this.pending.length;
-    this.pending = this.pending.filter((p) => p.inputs.some((o) => live.has(o)));
-    if (this.pending.length !== before) this.savePending();
+    const dropped = new Set(unsure.size ? [] : this.pending.filter((p) => !p.inputs.some((o) => live.has(o))).map((p) => p.txid));
+    if (dropped.size) {
+      this.pending = this.pending.filter((p) => !dropped.has(p.txid));
+      if (this.store) this.store.savePending(this.cleanPending(this.store.loadPending()).filter((p) => !dropped.has(p.txid)));
+    }
     const spent = new Set(this.pending.flatMap((p) => p.inputs));
+    const own = new Set(this.pending.map((p) => p.txid));
     for (const r of out) {
-      r.coins = r.coins.filter((c) => !spent.has(`${c.txid}:${c.vout}`));
+      const free = r.coins.filter((c) => !spent.has(`${c.txid}:${c.vout}`));
+      r.coins = free.filter((c) => c.confirmed || own.has(c.txid));
+      r.incoming = free.filter((c) => !(c.confirmed || own.has(c.txid))).reduce((n, c) => n + c.value, 0n);
       r.balance = r.coins.reduce((n, c) => n + c.value, 0n);
-      r.exposed = r.spent > 0 && r.balance > 0n;
+      r.exposed = (r.spent > 0 || this.revealed.has(r.address)) && (r.balance > 0n || r.incoming > 0n);
     }
     this.view = out;
     this.scannedAt = Date.now();
@@ -476,9 +529,19 @@ export class BtcWallet {
     return this.view.reduce((s, r) => s + r.balance, 0n);
   }
 
+  incoming() {
+    if (!this.view) throw new Error("scan the wallet first");
+    return this.view.reduce((s, r) => s + r.incoming, 0n);
+  }
+
+  doubtful() {
+    if (!this.view) throw new Error("scan the wallet first");
+    return this.view.filter((r) => r.disputed || r.unavailable);
+  }
+
   exposed() {
     if (!this.view) throw new Error("scan the wallet first");
-    return this.view.filter((r) => r.exposed);
+    return this.view.filter((r) => r.exposed && r.balance > 0n && !r.disputed && !r.unavailable);
   }
 
   async verifyCoin(c, address) {
@@ -504,12 +567,16 @@ export class BtcWallet {
     return new Set([...this.view.map((r) => r.address), ...this.pending.map((p) => p.change).filter(Boolean)].map((a) => hex(outputScript(a, this.net))));
   }
 
+  spendable() {
+    return this.view.filter((r) => r.balance > 0n && !r.disputed && !r.unavailable);
+  }
+
   async plan(to, amount, feeRate, sweep = false) {
     if (!this.view) throw new Error("scan the wallet first");
     const script = outputScript(to.trim(), this.net);
     if (this.ownScripts().has(hex(script))) throw new Error("sending to one of this wallet's own addresses would reuse it; use a fresh address");
     if (!Number.isFinite(feeRate) || feeRate < 1 || feeRate > MAX_FEE_RATE) throw new Error(`fee rate must be 1 to ${MAX_FEE_RATE} sat/vB`);
-    const holders = this.view.filter((r) => r.balance > 0n).sort((a, b) => (b.exposed - a.exposed) || (b.balance > a.balance ? 1 : b.balance < a.balance ? -1 : 0));
+    const holders = this.spendable().sort((a, b) => (b.exposed - a.exposed) || (b.balance > a.balance ? 1 : b.balance < a.balance ? -1 : 0));
     const change = this.fresh(1);
     const picked = [];
     let total = 0n;
@@ -519,7 +586,7 @@ export class BtcWallet {
       for (const c of h.coins) { picked.push({ ...c, key: k.key, address: h.address }); total += c.value; }
       if (!sweep && total >= BigInt(amount) + BigInt(Math.ceil(vsize(picked.length, true) * feeRate))) break;
     }
-    if (!picked.length) throw new Error("this wallet holds no bitcoin");
+    if (!picked.length) throw new Error(this.doubtful().length ? "the two coin servers disagree about this wallet's coins right now, so nothing was signed; try again in a few minutes" : "this wallet holds no confirmed bitcoin");
     await this.checked(picked);
     const fee = (withChange) => BigInt(Math.ceil(vsize(picked.length, withChange) * feeRate));
     const send = sweep ? total - fee(false) : BigInt(amount);
@@ -527,16 +594,16 @@ export class BtcWallet {
     let rest = total - send - fee(true);
     const outputs = [{ value: send, script }];
     if (sweep || rest < DUST) {
-      if (total - send - fee(false) < 0n) throw new Error("not enough bitcoin for this amount and fee");
+      if (total - send - fee(false) < 0n) throw new Error("not enough confirmed bitcoin for this amount and fee");
       rest = 0n;
     } else outputs.push({ value: rest, script: outputScript(change.address, this.net) });
     const touched = [...new Set(picked.map((p) => p.address))];
-    return { inputs: picked, outputs, fee: total - send - rest, send, change: rest > 0n ? change.address : null, touched, total, rate: feeRate };
+    return { inputs: picked, outputs, fee: total - send - rest, send, change: rest > 0n ? change.address : null, touched, total, rate: feeRate, skipped: this.doubtful().length };
   }
 
   async securePlan(feeRate) {
     const risky = this.exposed();
-    if (!risky.length) throw new Error("no coin in this wallet is exposed");
+    if (!risky.length) throw new Error("no confirmed coin in this wallet is exposed");
     if (!Number.isFinite(feeRate) || feeRate < 1 || feeRate > MAX_FEE_RATE) throw new Error(`fee rate must be 1 to ${MAX_FEE_RATE} sat/vB`);
     const to = this.fresh(1);
     const inputs = [];
@@ -553,21 +620,31 @@ export class BtcWallet {
 
   sign(plan) {
     const tx = signTx(plan.inputs, plan.outputs);
-    this.pending.push({ txid: tx.txid, inputs: plan.inputs.map((i) => `${i.txid}:${i.vout}`), change: plan.change, at: Date.now() });
-    this.savePending();
+    this.sync();
+    for (const i of plan.inputs) this.revealed.add(i.address);
+    if (!this.pending.some((p) => p.txid === tx.txid)) this.pending.push({ txid: tx.txid, inputs: plan.inputs.map((i) => `${i.txid}:${i.vout}`), change: plan.change, at: Date.now(), sentPrivately: false });
+    this.persist();
     this.scannedAt = 0;
     return tx;
   }
 
+  markPrivate(txid) {
+    this.sync();
+    for (const p of this.pending) if (p.txid === txid) p.sentPrivately = true;
+    this.persist();
+  }
+
   forget(txid) {
+    this.sync();
     this.pending = this.pending.filter((p) => p.txid !== txid);
-    this.savePending();
+    this.persist();
     this.scannedAt = 0;
   }
 
   async broadcast(tx, { private: hidden = false, miner = null } = {}) {
     if (hidden) {
       if (this.net !== "main") throw new Error("private sending to miners works on Bitcoin mainnet only");
+      this.markPrivate(tx.txid);
       await (miner || new Slipstream()).submit(tx.hex, tx.txid);
       return { ...tx, private: true };
     }
@@ -579,6 +656,6 @@ export class BtcWallet {
   async send(plan, opts = {}) {
     const tx = this.sign(plan);
     try { return await this.broadcast(tx, opts); }
-    catch (e) { if (/refused/.test(e.message)) this.forget(tx.txid); throw e; }
+    catch (e) { if (e.refused && !opts.private) this.forget(tx.txid); throw e; }
   }
 }

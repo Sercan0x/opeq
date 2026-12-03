@@ -194,7 +194,8 @@ Bitcoin cannot check a hash-based signature today, so OPEQ cannot give a Bitcoin
 - Each address receives once. A spend takes every coin on every address it touches, so no coin is left behind a key that the spend made public, and change goes to a fresh address on the change branch, which is never shown for receiving.
 - Coins that land on an address that already spent are flagged as exposed and moved first, or with one tap to a fresh address.
 - On mainnet spends go privately to the MARA pool through Slipstream by default, so the key is not in the public mempool before the transaction is in a block. This trusts that pool not to attack, and it is slower: the pool finds a block every few hours. Plain broadcast to mempool.space is the other choice.
-- Coin and fee data come from mempool.space, with blockstream.info as the fallback. Every signature commits to the amount it spends, so a server that lies about a coin makes the transaction invalid, not a different payment.
+- Coin and fee data come from both mempool.space and blockstream.info. Before signing, every coin is checked against its funding transaction, fetched raw and hashed locally, so its amount and address cannot be misreported. An address the two servers disagree about is counted but never spent from, so neither a hidden coin nor a planted one can make a spend leave coins behind a revealed key. Only confirmed coins are spent, apart from the wallet's own change.
+- Every signed spend is recorded before it is sent, shared by every window of the wallet, and its coins and change address stay reserved until the network shows them gone. A spend sent privately is only released if both the coin servers and the miner say they never saw it, three days on. The addresses a spend reveals are remembered, so a coin that arrives there later is flagged at once.
 
 Tests: `web/test/t_bitcoin.mjs` (RIPEMD-160, BIP173, BIP350, BIP32, BIP39 and BIP143 vectors, the spending rules) and `web/test/e2e_btc_signet.mjs` (a real spend on signet).
 
@@ -209,7 +210,7 @@ The day a quantum computer can break a Bitcoin key, it will start with the milli
 
   Coins sent there can only move if someone solves the discrete logarithm of a key nobody holds. If one moves, a quantum computer exists.
 - **Satoshi's coins.** It also watches the 50 BTC coinbase outputs of blocks 1 to 8 and 10 to 12, which have sat untouched behind public keys since 2009. One moving is a watch (their owner could move them); two are an alarm.
-- **What the wallet does.** It checks at most every six hours, through both coin servers, and keeps the result. On an alarm it shows a warning, turns public sending off so spends go privately to a miner only, and points to any exposed coins to move. An alarm stays on.
+- **What the wallet does.** It checks at most every six hours, through both coin servers, and keeps the result. On an alarm it shows a warning, turns public sending off so spends go privately to a miner only, and points to any exposed coins to move. A move reported by either server raises the alarm; only *Check again*, with both servers answering and agreeing that nothing moved, clears it.
 
 Tests: `web/test/t_tripwire.mjs`.
 

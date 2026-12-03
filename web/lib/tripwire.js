@@ -50,15 +50,15 @@ export function canaries(net = "main") {
   });
 }
 
-export async function check(api, net = "main") {
+export async function check(api, net = "main", strict = false) {
   const out = { canaryMoved: [], earlyMoved: [], errors: 0, at: Date.now() };
   for (const c of canaries(net)) {
-    try { const st = await api.address(c.address); if (st.spent > 0) out.canaryMoved.push(c.address); }
+    try { const st = await api.address(c.address, strict); if (st.spent > 0) out.canaryMoved.push(c.address); }
     catch { out.errors++; }
   }
   if (net === "main") {
     for (const [txid, height] of EARLY) {
-      try { if (await api.outspent(txid, 0)) out.earlyMoved.push(height); }
+      try { if (await api.outspent(txid, 0, strict)) out.earlyMoved.push(height); }
       catch { out.errors++; }
       if (api.pace) await new Promise((r) => setTimeout(r, api.pace));
     }

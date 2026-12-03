@@ -73,7 +73,7 @@ function fund(addr, value, vout = 0) {
   const h = "02000000" + "01" + B.hex(le(++salt, 32)) + "00000000" + "00" + "ffffffff" + B.hex(Uint8Array.of(outs.length)) + outs.join("") + "00000000";
   const t = B.readTx(B.unhex(h));
   txs.set(t.txid, h);
-  return { txid: t.txid, vout, value };
+  return { txid: t.txid, vout, value, confirmed: true };
 }
 const coins = new Map();
 let lieValue = null, hideFirst = false;
@@ -126,7 +126,8 @@ hideFirst = false;
 
 console.log("pending spends");
 const store = [];
-w2.onPending = (l) => { store.length = 0; store.push(...l); };
+let revealedStore = [];
+w2.store = { loadPending: () => store.slice(), savePending: (l) => { store.length = 0; store.push(...l); }, loadRevealed: () => revealedStore.slice(), saveRevealed: (l) => { revealedStore = l.slice(); } };
 await w2.scan();
 const pp = await w2.plan(dest, 20000n, 10);
 const signed = w2.sign(pp);
@@ -159,6 +160,67 @@ await rejects(() => w2.broadcast(sent, { private: true }), /different transactio
 await rejects(() => ws.broadcast(sent, { private: true }), /mainnet only/, "private sending is refused off mainnet");
 w2.wipe();
 await rejects(() => w2.key(0, 99), /locked/, "after lock the wallet holds no keys");
+
+console.log("second attack round");
+const shared = { p: [], r: [] };
+const storeOf = () => ({ loadPending: () => JSON.parse(JSON.stringify(shared.p)), savePending: (l) => { shared.p = JSON.parse(JSON.stringify(l)); }, loadRevealed: () => shared.r.slice(), saveRevealed: (l) => { shared.r = l.slice(); } });
+const c5 = new Map();
+const api5 = {
+  async address(a) { const l = c5.get(a) || []; return { funded: l.length ? 1 : 0, spent: 0, balance: 0n }; },
+  async utxos(a) { return (c5.get(a) || []).map((c) => ({ ...c })); },
+  async txHex(t) { return txs.get(t); },
+};
+const winA = await B.BtcWallet.fromMaster(zeros, "main", api5), winB = await B.BtcWallet.fromMaster(zeros, "main", api5);
+winA.store = storeOf(); winB.store = storeOf();
+const sa0 = (await winA.key(0, 0)).address;
+c5.set(sa0, [fund(sa0, 300000n)]);
+await winA.scan(); await winB.scan();
+const pA = await winA.plan(dest, 10000n, 5);
+winA.sign(pA);
+await winB.scan();
+await rejects(() => winB.plan(dest, 10000n, 5), /no confirmed bitcoin/, "a spend signed in one window reserves its coins for every other window");
+ok(winB.fresh(1).address !== pA.change, "and its change address is not reused by the other window");
+ok(winB.view.find((r) => r.address === sa0).exposed === false && shared.r.includes(sa0), "the spent address is remembered as revealed");
+c5.set(sa0, [...c5.get(sa0), fund(sa0, 7000n)]);
+await winB.scan();
+ok(winB.exposed().some((r) => r.address === sa0), "a coin arriving later on a revealed address is flagged even before the network counts the spend");
+
+const honest = { ...api5 }, liar = { ...api5, utxos: async (a) => [...(c5.get(a) || []).map((c) => ({ ...c })), ...(a === b0 ? [fund(b0, 999n)] : [])] };
+const b0 = (await winA.key(0, 3)).address;
+c5.set(b0, [fund(b0, 50000n)]);
+const two = await B.BtcWallet.fromMaster(zeros, "main", new B.Network([liar, honest]));
+await two.scan();
+ok(two.doubtful().some((r) => r.address === b0) && !two.spendable().some((r) => r.address === b0), "an address the two servers disagree about is never spent from, so a planted coin cannot leak its key");
+
+const flood = { ...api5, utxos: async (a) => { if (a === b0) throw new Error("the Bitcoin network service returned a malformed coin list"); return (c5.get(a) || []).map((c) => ({ ...c })); } };
+const wf = await B.BtcWallet.fromMaster(zeros, "main", flood);
+await wf.scan();
+ok(wf.doubtful().some((r) => r.address === b0 && r.unavailable) && wf.balance() > 0n, "an address flooded with dust is set aside and the rest of the wallet still works");
+
+const u0 = (await winA.key(0, 4)).address;
+c5.set(u0, [{ ...fund(u0, 80000n), confirmed: false }]);
+const wu = await B.BtcWallet.fromMaster(zeros, "main", api5);
+await wu.scan();
+ok(wu.view.find((r) => r.address === u0).balance === 0n && wu.incoming() >= 80000n, "someone else's unconfirmed coin is shown as incoming and never spent");
+
+const feeNet = new B.Network([{ feeRate: async () => 2 }, { feeRate: async () => 40 }]);
+ok((await feeNet.feeRate()) === 40, "the higher of the two fee estimates is used, so one server cannot make a spend stall");
+const wbad = await B.BtcWallet.fromMaster(zeros, "main", api5);
+wbad.setPending([{ txid: "aa".repeat(32), inputs: ["x"], change: null, at: 1 }, { txid: "bb".repeat(32), inputs: ["cc".repeat(32) + ":0"], change: { evil: 1 }, at: 1 }, { txid: "dd".repeat(32), inputs: ["ee".repeat(32) + ":1"], change: null, at: Date.now() + 1e12 }]);
+ok(wbad.pending.length === 1 && wbad.pending[0].at <= Date.now(), "malformed pending records are dropped and a future time is clamped");
+
+globalThis.fetch = async () => ({ ok: false, status: 400, json: async () => ({ is_success: false, message: "Requested transaction is invalid" }) });
+const nf = await new B.Slipstream().status("ab".repeat(32));
+ok(nf.definite && !nf.known, "the miner service saying it never saw a transaction is a definite answer");
+globalThis.fetch = async () => ({ ok: false, status: 503, json: async () => null });
+await rejects(() => new B.Slipstream().status("ab".repeat(32)), /answered 503/, "a miner service error is not mistaken for 'never seen'");
+let te = null;
+try { await new B.Slipstream().submit("00", "ab".repeat(32)); } catch (e) { te = e; }
+ok(te && te.transport && !te.refused, "an overloaded miner service counts as 'may have arrived', not as a refusal");
+globalThis.fetch = async () => ({ ok: false, status: 400, json: async () => ({ status: "error", message: "min fee not met" }) });
+te = null;
+try { await new B.Slipstream().submit("00", "ab".repeat(32)); } catch (e) { te = e; }
+ok(te && te.refused && !te.transport, "an explicit refusal is recognised as one");
 
 console.log(fail ? `${fail} FAILED, ${pass} passed` : `ALL ${pass} PASSED`);
 process.exit(fail ? 1 : 0);

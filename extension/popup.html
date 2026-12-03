@@ -133,11 +133,12 @@
         </div>
       </div>
     </div>
-    <div class="rw urgent hidden" id="bt-trip" role="alert"><p id="bt-trip-text"></p></div>
+    <div class="rw urgent hidden" id="bt-trip" role="alert"><p id="bt-trip-text"></p><button class="btn btn-sm rw-go hidden" id="bt-trip-go" type="button">Check again</button></div>
+    <p class="hint hidden" id="bt-note" role="status"></p>
     <div class="rw urgent hidden" id="bt-exp" role="status"><p id="bt-exp-text"></p><button class="btn btn-sm rw-go" id="bt-exp-go" type="button">Move to a fresh address</button></div>
     <p class="ok" id="bt-ok"></p><p class="err" id="bt-err" role="alert"></p>
     <p class="hint ev-last hidden" id="bt-pend" role="status"><span id="bt-pend-text"></span> <button class="btn btn-quiet btn-sm" id="bt-pend-check" type="button">Check status</button></p>
-    <p class="hint ev-last hidden" id="bt-last"><span id="bt-last-text"></span> <a id="bt-last-link" rel="noopener noreferrer" target="_blank">View on mempool.space</a> <button class="btn btn-quiet btn-sm hidden" id="bt-track" type="button">Check status</button></p>
+    <p class="hint ev-last hidden" id="bt-last"><span id="bt-last-text"></span> <a id="bt-last-link" rel="noopener noreferrer" target="_blank">View on mempool.space</a></p>
     <div class="card" id="bt-send">
       <h2 class="silk"><span>PCIE_B</span><b>send bitcoin</b></h2>
       <label class="f" for="bt-to">To address</label><input type="text" id="bt-to" spellcheck="false" autocomplete="off" placeholder="bc1…">
