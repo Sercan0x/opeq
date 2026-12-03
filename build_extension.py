@@ -186,7 +186,7 @@ def build(args):
             if cfg["mainnet"]:
                 m["name"] = "OPEQ Wallet"
                 m["action"]["default_title"] = "OPEQ Wallet"
-                m["description"] = "Quantum-resistant wallet for Solana, Ethereum, Base, Arbitrum and Robinhood Chain, plus Bitcoin with hidden keys. Beta."
+                m["description"] = "Quantum-resistant self-custody crypto wallet. Beta."
                 if args.version:
                     m["version"] = args.version
             text = json.dumps(m, indent=2) + "\n"
