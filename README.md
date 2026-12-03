@@ -198,6 +198,21 @@ Bitcoin cannot check a hash-based signature today, so OPEQ cannot give a Bitcoin
 
 Tests: `web/test/t_bitcoin.mjs` (RIPEMD-160, BIP173, BIP350, BIP32, BIP39 and BIP143 vectors, the spending rules) and `web/test/e2e_btc_signet.mjs` (a real spend on signet).
 
+### Quantum tripwire
+
+The day a quantum computer can break a Bitcoin key, it will start with the millions of coins whose public keys are already on the chain. OPEQ watches for that moment and puts every OPEQ Bitcoin wallet into a safer mode when it comes. `web/lib/tripwire.js`:
+
+- **Tripwire coins nobody can spend.** Each tripwire key is the first point on secp256k1 whose x coordinate is `SHA-256("OPEQ quantum tripwire v1/<index>/<counter>")`. Nobody chose a private key, so nobody knows one, and anyone can check that with `python3 verify_tripwire.py`, which derives the same keys and addresses without any OPEQ code:
+  - `bc1qzzq5nqfej245rq7zu6gekdzq7n74hzmy6t5pfu`
+  - `bc1qzax5cg8ew5ew5x4wymqza69tnalh0el0uacs38`
+  - `bc1qcn2phdphfgfdzhxxjnylc7dp3d3rtewqlw5mwx`
+
+  Coins sent there can only move if someone solves the discrete logarithm of a key nobody holds. If one moves, a quantum computer exists.
+- **Satoshi's coins.** It also watches the 50 BTC coinbase outputs of blocks 1 to 8 and 10 to 12, which have sat untouched behind public keys since 2009. One moving is a watch (their owner could move them); two are an alarm.
+- **What the wallet does.** It checks at most every six hours, through both coin servers, and keeps the result. On an alarm it shows a warning, turns public sending off so spends go privately to a miner only, and points to any exposed coins to move. An alarm stays on.
+
+Tests: `web/test/t_tripwire.mjs`.
+
 ## Multisig (beta)
 
 A multisig is optional. A normal wallet works exactly as before; a multisig is a separate shared account that several OPEQ wallets control together. Every owner is an OPEQ wallet or OPEQ account, never a plain Ed25519 or ECDSA key, so each approval is a quantum-resistant one-time signature from that owner's own wallet.

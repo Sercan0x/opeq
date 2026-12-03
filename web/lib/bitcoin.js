@@ -345,6 +345,10 @@ export class Network {
     for (const e of this.list) { try { return await e.broadcast(txhex); } catch (x) { err = x; if (/refused the transaction/.test(x.message)) throw x; } }
     throw err;
   }
+  async outspent(txid, vout) {
+    const all = await this.both((e) => e.get(`/tx/${txid}/outspend/${vout}`));
+    return all.some((j) => j && j.spent === true);
+  }
   async status(txid) {
     for (const e of this.list) { try { const j = await e.get(`/tx/${txid}/status`); return { known: true, confirmed: j.confirmed === true }; } catch {} }
     return { known: false };

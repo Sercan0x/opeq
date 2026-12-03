@@ -1,4 +1,5 @@
 import { BtcWallet, Slipstream, NETWORKS } from "./lib/bitcoin.js";
+import * as TW from "./lib/tripwire.js";
 import { NET } from "./net.js";
 
 const $ = (id) => document.getElementById(id);
@@ -25,6 +26,37 @@ function loadPending(id) {
 }
 function savePending(id, list) {
   try { localStorage.setItem(pendKey(id), JSON.stringify(list)); } catch {}
+}
+
+const TRIP_KEY = `opeq:btc-tripwire:${NETNAME}`;
+let trip = null;
+function loadTrip() { try { const v = JSON.parse(localStorage.getItem(TRIP_KEY) || "null"); return v && typeof v.at === "number" ? v : null; } catch { return null; } }
+export const alarm = () => !!(trip && trip.level === "alarm");
+
+async function tripwire(force) {
+  trip = trip || loadTrip();
+  if (force || !trip || Date.now() - trip.at > TW.CHECK_EVERY) {
+    const fresh = await TW.check(wallet.api, NETNAME).catch(() => null);
+    if (fresh && !(fresh.errors && fresh.level === "none" && trip)) {
+      trip = trip && trip.level === "alarm" && fresh.level !== "alarm" ? { ...trip, at: fresh.at } : fresh;
+      try { localStorage.setItem(TRIP_KEY, JSON.stringify(trip)); } catch {}
+    }
+  }
+  paintTrip();
+}
+
+function paintTrip() {
+  const on = alarm();
+  hide("bt-trip", !(trip && trip.level !== "none"));
+  if (trip && trip.level === "alarm") {
+    $("bt-trip-text").textContent = trip.canaryMoved && trip.canaryMoved.length
+      ? "Quantum alarm. A tripwire coin that nobody holds a key for has moved, so a quantum computer is spending Bitcoin. Public sending is switched off; this wallet now sends privately only. Move any exposed coins now."
+      : `Quantum alarm. ${trip.earlyMoved.length} of Satoshi's untouched 2009 coins have moved. That may be a quantum computer. Public sending is switched off; this wallet now sends privately only.`;
+  } else if (trip && trip.level === "watch") {
+    $("bt-trip-text").textContent = `One of Satoshi's untouched 2009 coins (block ${trip.earlyMoved[0]}) has moved. Its owner may have moved it, or a quantum computer. OPEQ keeps watching.`;
+  }
+  if (NET.mainnet) { $("bt-private").checked = $("bt-private").checked || on; $("bt-private").disabled = on; }
+  $("bt-trip-ok").textContent = trip ? (trip.level === "none" ? `Quantum tripwire: quiet. ${NET.mainnet ? `OPEQ's tripwire coins and ${TW.EARLY.length} of Satoshi's coins` : "OPEQ's tripwire coins"} have not moved (checked ${new Date(trip.at).toLocaleString()}).` : "") : "";
 }
 
 export function close() {
@@ -77,6 +109,7 @@ async function refresh() {
   $("bt-state").textContent = risky.length ? "exposed" : "safe";
   hide("bt-main", false);
   paintPending();
+  await tripwire(false);
 }
 
 async function fresh() {
@@ -92,6 +125,7 @@ async function deliver(plan, hidden, label) {
   try { return await wallet.broadcast(tx, { private: hidden }); }
   catch (e) {
     if (!hidden) { if (/refused/.test(e.message)) wallet.forget(tx.txid); throw e; }
+    if (alarm()) throw new Error(`private sending did not go through (${e.message}). The quantum alarm is on, so this wallet will not send publicly. Try again later; the signed transaction stays reserved`);
     const pub = await ui.ask({ ...tag(), title: "Private sending did not go through", rows: [["Reason", e.message]],
       notes: [{ text: "You can send the same signed transaction to the public network instead. Your public key will then be visible while it waits for a block, usually a few minutes.", warn: true }] }, "Send publicly");
     if (!pub) { ui.log(`bitcoin ${label}: private sending failed, nothing sent publicly: ${tx.txid}`, "err"); throw new Error("not sent. The signed transaction stays reserved until you check its status"); }
@@ -114,8 +148,8 @@ async function sendFlow() {
   const to = $("bt-to").value.trim();
   const all = $("bt-max").checked;
   const amount = all ? 0n : parseBtc($("bt-amt").value);
-  const hidden = NET.mainnet && $("bt-private").checked;
   await fresh();
+  const hidden = NET.mainnet && ($("bt-private").checked || alarm());
   const rate = await wallet.api.feeRate();
   const plan = await wallet.plan(to, amount, rate, all);
   const rows = [["To", to, true], ["Amount", `${fmt(plan.send)} BTC`], ["Network fee", `${fmt(plan.fee)} BTC (${rate} sat/vB)`]];
