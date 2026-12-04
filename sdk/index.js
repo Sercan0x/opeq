@@ -13,10 +13,11 @@ import { hexToBytes, bytesToHex } from "./src/lib/evmtx.js";
 import { feePayer } from "./src/feekey.js";
 import * as A from "./src/lib/agent.js";
 import * as AE from "./src/lib/agentevm.js";
+import { BitcoinWallet } from "./bitcoin.js";
 
 installLocks();
 
-export const VERSION = "0.2.1";
+export const VERSION = "0.3.0";
 
 export const NETWORKS = Object.freeze({
   mainnet: Object.freeze({ program: "HL598vrersxS5AUUV6NyzHgpSyK31xAmqMsqUhxzeKm8", genesis: "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d" }),
@@ -295,6 +296,13 @@ export class Account {
     return a;
   }
 
+  async bitcoin({ network = "main", servers } = {}) {
+    this.live();
+    const b = await BitcoinWallet.fromMaster(this.s.master, { network, store: this.vault.store, servers });
+    this.chains.set(b, true);
+    return b;
+  }
+
   close() {
     for (const a of this.chains.keys()) a.close();
     this.chains.clear();
@@ -565,4 +573,5 @@ export function evmAccountAddress(words) {
 }
 
 export { MemoryStore, IdbStore, localCompute, parseUnits, formatUnits, checkAddress, b58encode, b58decode, hex, unhex, hexToBytes, bytesToHex };
+export { BitcoinWallet, verifySeal, verifyKit, tripwireAddresses } from "./bitcoin.js";
 export const lowLevel = Object.freeze({ wots: W, evmWots: E, protocol: P, mnemonic: M });

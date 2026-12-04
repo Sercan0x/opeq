@@ -1,6 +1,6 @@
 # @opeqlabs/sdk
 
-Quantum-resistant accounts for Solana, Ethereum, Base, Arbitrum, Robinhood Chain and Elysium, and x402 payments for AI agents under a spending limit the token contract enforces.
+Quantum-resistant accounts for Solana, Ethereum, Base, Arbitrum, Robinhood Chain and Elysium, x402 payments for AI agents under a spending limit the token contract enforces, and Bitcoin with hidden keys, private sending, a quantum tripwire and ownership seals.
 
 An OPEQ account is controlled by hash-based one-time keys (WOTS+ in a Merkle tree of 1024 keys) instead of an elliptic-curve key. A quantum computer that breaks Ed25519 or secp256k1 does not break it. This SDK lets you create those accounts, sign with them and verify their signatures from your own code.
 
@@ -131,6 +131,51 @@ await base.revokeAgent(agent.address, usdc);
 
 `examples/agent-x402.mjs` runs the whole exchange against a real x402 service: it asks, reads the `402` request, checks everything, pulls only what the agent is missing and pays. Tested on Base Sepolia against DECA Labs' sandbox.
 
+## Bitcoin (beta)
+
+Bitcoin cannot check a hash-based signature yet, so this is not post-quantum cryptography. It protects Bitcoin the way today's Bitcoin allows: by keeping public keys off the chain, and by proving ownership early.
+
+```js
+import { BitcoinWallet } from "@opeqlabs/sdk";
+import { FileStore } from "@opeqlabs/sdk/filestore";
+
+const store = await FileStore.open("./wallet");
+const btc = await BitcoinWallet.open(words, { network: "main", store });
+
+const view = await btc.scan();
+await btc.preview(to, 25000n);
+await btc.send(to, 25000n);
+await btc.moveExposed();
+await btc.tripwire();
+await btc.seal();
+const { kit } = await btc.recoveryKit();
+btc.close();
+```
+
+From an open OPEQ account, `await account.bitcoin({ network: "main" })` gives the same wallet. `scan()` returns the balance, the next receive address, exposed coins and every used address. `preview()` shows the amount, fee, fee rate and source addresses without signing. `tripwire()` returns a `level` of `"none"`, `"watch"` or `"alarm"`. `recoveryKit()` returns `{ kit, skipped }`.
+
+- Same 24 words as the Solana and EVM account, standard BIP39 seed, fully hardened `m/84'/coin'/0'/{0,1}'/i'` paths. Bitcoin Core opens the same wallet with the descriptor `wpkh(xprv/84h/0h/0h/0h/*h)`.
+- Only `bc1q` addresses. Every address receives once, a spend empties every coin on the addresses it touches, change goes to a fresh address, sending to the wallet's own address is refused.
+- Coin amounts are checked against the funding transaction before anything is signed. Coin lists come from two Esplora servers (mempool.space and blockstream.info by default; pass `servers` with two to four of your own, different providers). Addresses the servers disagree about are not spent from.
+- On mainnet `send` hands the transaction privately to a miner (MARA Slipstream), so the public key does not sit in the public mempool. This trusts that pool and can take a few hours. Pass `private: false` to broadcast publicly; there is no silent fallback.
+- The fee rate is the higher of the two servers' estimates, capped at 500 sat/vB. A fee above 5% of the amount is refused unless you pass a higher `maxFeePercent`.
+- Spends that have not landed yet and addresses whose keys are public are kept in the store, so a restart never reuses them.
+
+**Quantum tripwire.** `tripwire()` checks three Bitcoin keys that nobody holds and eleven of Satoshi's untouched 2009 coins. `tripwireAddresses()` lists them; `python3 verify_tripwire.py` in the repository shows that nobody can hold the keys. If a canary or two of those coins move, `level` is `"alarm"`: send privately only, and move exposed coins.
+
+**Ownership seals.** `seal()` makes a PACT/v1 proof (Paradigm, May 2026) for each funded, receiving or pending change address: a BIP-322 signature over a four-line message, committed as `SHA256("PACT/v1 commitment" || salt || SHA256(signature))` and timestamped through OpenTimestamps. About an hour later the next `seal()` collects the Bitcoin block and checks it against the block's merkle root on both coin servers. If Bitcoin ever has to freeze coins a quantum computer could take, a seal made today shows the address was yours before that. Whether such a rule comes is up to Bitcoin. Everything rebuilds from the words; `recoveryKit()` leaves the signatures out (they show public keys) unless you pass `includeSignatures: true`.
+
+**Verify a seal without the wallet:**
+
+```js
+import { verifyKit, verifySeal } from "@opeqlabs/sdk";
+const result = await verifyKit(kit);
+```
+
+The result is `{ valid, network, seals }`, with `valid`, `address`, `signature`, `block` and `problems` for each seal.
+
+It checks the address and scriptPubKey, the exact PACT message, the BIP-322 transaction shape, the ECDSA signature (strict DER, low S), the commitment, and that the timestamp reaches the merkle root of a real Bitcoin block on two servers. Pass `blockRoot(height)` to use your own node.
+
 ## Verify without trusting anyone
 
 ```js
@@ -152,6 +197,8 @@ Bring your own, two per network from different providers, over https. `rpc.opeq.
 
 ## Known limits
 
+- Bitcoin spends that have not landed are kept in the store. A second copy of the wallet (the OPEQ app, another store) does not see them, so it could try to spend the same coins again; the network keeps only one, but the fee may change. Use one place at a time for Bitcoin spends.
+
 - Next to each wallet record `FileStore` keeps a `.hwm` file with the highest key counter it saved. A record that is older than that mark (restored from a backup, say) is refused, because signing from it could use a one-time key twice. Recover from the 24 words in a fresh folder instead. Back up the 24 words, not the folder.
 - The wallet folder lock is tied to the machine, the boot and the process namespace. A lock left by another machine or container is never taken over automatically; delete it by hand only when you are sure nothing else uses the folder.
 - On EVM, a takeover (`useHere()`) picks its one-time key from the local record. If two devices take over the same account at the same moment, or a store is lost and restored, they can pick the same key. Take over from one device at a time and never restore a store from a backup.
@@ -166,6 +213,7 @@ node sdk/test/e2e_devnet.mjs <funded devnet keypair json>
 node sdk/test/attack.mjs
 node sdk/test/attack020.mjs
 node sdk/test/attack021.mjs
+node sdk/test/bitcoin.mjs
 X402_FACILITATOR=https://x402.org/facilitator node sdk/test/e2e_agent_devnet.mjs <funded devnet keypair json>
 ```
 
@@ -174,6 +222,7 @@ X402_FACILITATOR=https://x402.org/facilitator node sdk/test/e2e_agent_devnet.mjs
 - `e2e_devnet.mjs` does the same on Solana devnet: activate, send, verify, rekey.
 - `attack020.mjs` covers the 0.2.0 attack round: a lying RPC blockhash, payment requests that must be refused before any funds move, receiver and signing-domain checks, hostile execute calldata, short passwords, and secrets in logs.
 - `attack021.mjs` covers the 0.2.1 round: a wallet record restored from an older copy is refused, because `FileStore` keeps a key counter mark next to each record.
+- `bitcoin.mjs` runs the Bitcoin wallet against a fake coin server and fake calendars: sends, pending spends shared through the store, exposed coins, seals from stamp to block, recovery kits and a verifier that refuses tampered seals.
 - `attack.mjs` runs the attacks from the security review: lock races between processes, symlink and permission tricks on the wallet folder, signature forgeries against the verifiers, malformed amounts and data, shared fee keys, and packing a stray wallet file.
 
 ## License

@@ -1,19 +1,53 @@
 {
   "name": "@opeqlabs/sdk",
-  "version": "0.2.1",
-  "description": "Quantum-resistant accounts for Solana and EVM networks: one-time hash-based keys, signing, offline verification and x402 payments for AI agents under an on-chain spending limit.",
+  "version": "0.3.0",
+  "description": "Quantum-resistant accounts for Solana and EVM networks: one-time hash-based keys, signing, offline verification and x402 payments for AI agents. Bitcoin with hidden keys, private sending, a quantum tripwire and PACT/v1 ownership seals.",
   "type": "module",
   "main": "./index.js",
   "exports": {
     ".": "./index.js",
     "./filestore": "./filestore.js",
+    "./bitcoin": "./bitcoin.js",
     "./compute": "./src/lib/compute.js"
   },
-  "files": ["index.js", "filestore.js", "locks.js", "src/feekey.js", "src/lib/*.js", "examples/*.mjs", "README.md", "LICENSE"],
-  "engines": { "node": ">=20" },
+  "files": [
+    "index.js",
+    "filestore.js",
+    "locks.js",
+    "bitcoin.js",
+    "src/feekey.js",
+    "src/lib/*.js",
+    "examples/*.mjs",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
   "license": "Apache-2.0",
-  "repository": { "type": "git", "url": "https://github.com/Sercan0x/opeq", "directory": "sdk" },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Sercan0x/opeq",
+    "directory": "sdk"
+  },
   "homepage": "https://opeq.io",
-  "keywords": ["solana", "ethereum", "base", "post-quantum", "wots", "wallet", "self-custody", "x402", "ai-agents", "agent-payments"],
-  "sideEffects": ["./locks.js", "./index.js"]
+  "keywords": [
+    "solana",
+    "ethereum",
+    "base",
+    "post-quantum",
+    "wots",
+    "wallet",
+    "self-custody",
+    "x402",
+    "ai-agents",
+    "agent-payments",
+    "bitcoin",
+    "opentimestamps",
+    "bip322"
+  ],
+  "sideEffects": [
+    "./locks.js",
+    "./index.js"
+  ]
 }
