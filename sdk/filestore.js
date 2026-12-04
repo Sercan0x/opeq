@@ -120,6 +120,9 @@ export class FileStore {
 
   async read(file) {
     const r = await this.readRaw(file);
+    if (r && !(Number.isSafeInteger(r.epoch) && Number.isSafeInteger(r.next_leaf)) && await this.mark(file)) {
+      throw new Error("this wallet record lost its key counter, refusing to use it");
+    }
     if (r && Number.isSafeInteger(r.epoch) && Number.isSafeInteger(r.next_leaf)) {
       const m = await this.mark(file);
       if (m && (r.epoch < m.epoch || (r.epoch === m.epoch && r.next_leaf < m.next_leaf))) {

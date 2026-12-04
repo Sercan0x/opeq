@@ -67,8 +67,11 @@ export function cleanSeals(v) {
   if (!v || typeof v !== "object" || Array.isArray(v)) return out;
   for (const [a, s] of Object.entries(v).slice(0, 2000)) {
     if (!/^(bc|tb)1[02-9ac-hj-np-z]{20,80}$/.test(a) || !s || typeof s !== "object" || typeof s.c !== "string" || !/^[0-9a-f]{64}$/.test(s.c) || typeof s.t !== "string" || s.t.length > 40000 || !Number.isFinite(s.at)) continue;
-    try { treeOf(s); } catch { continue; }
-    out[a] = { c: s.c, t: s.t, at: s.at, tried: Number.isFinite(s.tried) ? s.tried : 0, height: Number.isInteger(s.height) ? s.height : null, time: Number.isFinite(s.time) ? s.time : 0 };
+    let tree;
+    try { tree = treeOf(s); } catch { continue; }
+    const now = Date.now();
+    const height = Number.isInteger(s.height) && OTS.anchors(tree).some((x) => x.height === s.height && x.size === 32) ? s.height : null;
+    out[a] = { c: s.c, t: s.t, at: Math.min(s.at, now), tried: Number.isFinite(s.tried) ? Math.min(s.tried, now) : 0, height, time: height !== null && Number.isFinite(s.time) ? s.time : 0 };
   }
   return out;
 }
@@ -85,9 +88,8 @@ export async function confirm(record, blockRoot, opts) {
   const tree = treeOf(record);
   const changed = await OTS.upgrade(tree, opts);
   const next = { ...record, tried: Date.now() };
-  if (changed) next.t = b64(OTS.serialize(tree));
   const v = await OTS.verify(tree, blockRoot);
-  if (v) { next.height = v.height; next.time = v.time; }
+  if (v) { next.height = v.height; next.time = v.time; if (changed) next.t = b64(OTS.serialize(tree)); }
   return next;
 }
 

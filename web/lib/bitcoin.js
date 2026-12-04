@@ -252,6 +252,27 @@ export { readTx, concat, der, varint, u32, u64, txidBytes };
 
 const scrub = (t) => String(t).replace(/(https?:\/\/|www\.)\S*/gi, "[link removed]").slice(0, 200);
 
+async function capped(r, max) {
+  const len = Number(r.headers && r.headers.get ? r.headers.get("content-length") : NaN);
+  if (Number.isFinite(len) && len > max) throw new Error("the Bitcoin network service answered too much");
+  if (!r.body || !r.body.getReader) {
+    const t = typeof r.text === "function" ? await r.text() : JSON.stringify(await r.json());
+    if (t.length > max) throw new Error("the Bitcoin network service answered too much");
+    return t;
+  }
+  const rd = r.body.getReader();
+  const parts = [];
+  let n = 0;
+  for (;;) {
+    const { done, value } = await rd.read();
+    if (done) break;
+    n += value.length;
+    if (n > max) { rd.cancel().catch(() => {}); throw new Error("the Bitcoin network service answered too much"); }
+    parts.push(value);
+  }
+  return new TextDecoder().decode(concat(...parts));
+}
+
 export class Esplora {
   constructor(base, pace = 300) {
     this.base = base.replace(/\/$/, "");
@@ -269,7 +290,10 @@ export class Esplora {
     }
     throw new Error(`${last}; try again in a minute`);
   }
-  async get(path) { return (await this.raw(path)).json(); }
+  async get(path, max = 65536) {
+    const t = await capped(await this.raw(path), max);
+    try { return JSON.parse(t); } catch { throw new Error("the Bitcoin network service returned malformed data"); }
+  }
   async address(a) {
     const j = await this.get(`/address/${a}`);
     const s = (x) => ({ funded: Number(x.funded_txo_count) || 0, spent: Number(x.spent_txo_count) || 0, in: BigInt(x.funded_txo_sum || 0), out: BigInt(x.spent_txo_sum || 0) });
@@ -277,24 +301,29 @@ export class Esplora {
     return { funded: c.funded + m.funded, spent: c.spent + m.spent, balance: c.in + m.in - c.out - m.out };
   }
   async utxos(a) {
-    const list = await this.get(`/address/${a}/utxo`);
-    if (!Array.isArray(list) || list.length > 500) throw new Error("the Bitcoin network service returned a malformed coin list");
+    const list = await this.get(`/address/${a}/utxo`, 400000);
+    if (!Array.isArray(list)) throw new Error("the Bitcoin network service returned a malformed coin list");
+    if (list.length > 500) throw new Error("this address holds more than 500 coins, more than the coin servers list; move them with Bitcoin Core");
     return list.map((u) => {
       if (!u || !/^[0-9a-f]{64}$/.test(u.txid) || !Number.isInteger(u.vout) || u.vout < 0 || !Number.isSafeInteger(u.value) || u.value <= 0) throw new Error("the Bitcoin network service returned a malformed coin");
       return { txid: u.txid, vout: u.vout, value: BigInt(u.value), confirmed: !!(u.status && u.status.confirmed) };
     });
   }
   async txHex(txid) {
-    const t = (await (await this.raw(`/tx/${txid}/hex`)).text()).trim();
-    if (!/^([0-9a-f]{2}){60,400000}$/.test(t)) throw new Error("the Bitcoin network service returned a malformed transaction");
+    const t = (await capped(await this.raw(`/tx/${txid}/hex`), 8000100)).trim();
+    if (t.length % 2 || t.length < 120 || t.length > 8000000 || !/^[0-9a-f]+$/.test(t)) throw new Error("the Bitcoin network service returned a malformed transaction");
     return t;
   }
   async blockRoot(height) {
-    const hash = (await (await this.raw(`/block-height/${height}`)).text()).trim();
+    if (!Number.isSafeInteger(height) || height < 0) throw new Error("bad block height");
+    const hash = (await capped(await this.raw(`/block-height/${height}`), 200)).trim();
     if (!/^[0-9a-f]{64}$/.test(hash)) throw new Error("the Bitcoin network service returned a malformed block hash");
-    const j = await this.get(`/block/${hash}`);
-    if (!j || !/^[0-9a-f]{64}$/.test(j.merkle_root) || j.height !== height) throw new Error("the Bitcoin network service returned a malformed block");
-    return { hash, root: j.merkle_root, time: Number(j.timestamp) || 0 };
+    const head = (await capped(await this.raw(`/block/${hash}/header`), 400)).trim();
+    if (!/^[0-9a-f]{160}$/.test(head)) throw new Error("the Bitcoin network service returned a malformed block header");
+    const h = unhex(head);
+    if (hex(dsha(h).reverse()) !== hash) throw new Error("the block header does not match its hash");
+    const time = (h[68] | (h[69] << 8) | (h[70] << 16)) + h[71] * 2 ** 24;
+    return { hash, root: hex(h.slice(36, 68).reverse()), time };
   }
   async feeRate() {
     const ok = (v) => Number.isFinite(v) && v >= 1;
@@ -306,7 +335,7 @@ export class Esplora {
   async broadcast(txhex) {
     let r;
     try { r = await fetch(this.base + "/tx", { method: "POST", body: txhex, redirect: "error", signal: AbortSignal.timeout(20000) }); } catch { throw new Error("could not reach the Bitcoin network service to send"); }
-    const text = (await r.text()).trim();
+    const text = (await capped(r, 4096).catch(() => "")).trim();
     if (!r.ok) { const e = new Error(`the network refused the transaction: ${scrub(text)}`); e.refused = r.status < 500 && r.status !== 429; throw e; }
     if (!/^[0-9a-f]{64}$/.test(text)) throw new Error("the network service returned an unexpected answer");
     return text;
@@ -361,8 +390,10 @@ export class Network {
     return Math.min(Math.ceil(Math.max(...all)), MAX_FEE_RATE);
   }
   async broadcast(txhex) {
-    let err = null;
-    for (const e of this.list) { try { return await e.broadcast(txhex); } catch (x) { err = x; if (x.refused) throw x; } }
+    const errs = [];
+    for (const e of this.list) { try { return await e.broadcast(txhex); } catch (x) { errs.push(x); } }
+    const err = errs.find((x) => !x.refused) || errs[0];
+    if (errs.every((x) => x.refused)) err.refused = true; else err.refused = false;
     throw err;
   }
   async outspent(txid, vout, strict = false) {
@@ -396,7 +427,7 @@ export class Slipstream {
     try { r = await fetch(this.base + "/transactions", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ tx_hex: txhex }), redirect: "error", signal: AbortSignal.timeout(20000) }); }
     catch { const e = new Error("could not reach the private miner service"); e.transport = true; throw e; }
     let j = null;
-    try { j = await r.json(); } catch { j = null; }
+    try { j = JSON.parse(await capped(r, 16384)); } catch { j = null; }
     if (!r.ok || !j || j.status !== "success") {
       const e = new Error(`the private miner service refused the transaction: ${scrub((j && j.message) || r.status)}`);
       if (r.status >= 500 || r.status === 429 || !j) e.transport = true; else e.refused = true;
@@ -409,7 +440,7 @@ export class Slipstream {
     if (!/^[0-9a-f]{64}$/.test(txid)) throw new Error("bad transaction id");
     let r;
     try { r = await fetch(`${this.base}/transactions/status?tx_id=${txid}`, { redirect: "error", signal: AbortSignal.timeout(15000) }); } catch { throw new Error("could not reach the private miner service"); }
-    const j = await r.json().catch(() => null);
+    const j = await capped(r, 65536).then((t) => JSON.parse(t)).catch(() => null);
     if (r.status === 400 && j && j.is_success === false) return { known: false, definite: true };
     if (!r.ok || !j || !j.transaction || j.transaction.txid !== txid) throw new Error(`the private miner service answered ${r.status}`);
     const st = j.transaction.status || {};

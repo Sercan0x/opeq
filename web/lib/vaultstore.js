@@ -57,6 +57,9 @@ export async function checkRecord(macKey, record) {
 
 export function checkForward(old, r) {
   if (!old) return;
+  if (Number.isSafeInteger(old.epoch) && (!Number.isSafeInteger(r.epoch) || !Number.isSafeInteger(r.next_leaf))) {
+    throw new Error("refusing to replace a wallet record with one that has no key counter");
+  }
   if (r.epoch < old.epoch || (r.epoch === old.epoch && r.next_leaf < old.next_leaf)) {
     throw new Error("refusing to move the one-time key counter backwards");
   }

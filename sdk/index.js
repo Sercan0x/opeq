@@ -153,6 +153,7 @@ export class Vault {
   async open(id, password) {
     const record = await this.store.get(id);
     if (!record) throw new Error("no wallet with that id in this store");
+    if (record.v !== 1 || typeof record.program !== "string") throw new Error("that record is not an OPEQ Solana wallet");
     const engine = this.newEngine();
     const session = await engine.unlock(record, password);
     return new Account(this, engine, session);
@@ -298,14 +299,28 @@ export class Account {
 
   async bitcoin({ network = "main", servers } = {}) {
     this.live();
-    const b = await BitcoinWallet.fromMaster(this.s.master, { network, store: this.vault.store, servers });
-    this.chains.set(b, true);
-    return b;
+    const net = network === "mainnet" ? "main" : network;
+    if (!this.btc) hide(this, "btc", new Map());
+    const want = JSON.stringify(servers ?? null);
+    if (this.btc.has(net)) {
+      const hit = this.btc.get(net);
+      if (hit.servers !== want) throw new Error("this account already opened its Bitcoin wallet with other servers; close the account to change them");
+      return hit.job;
+    }
+    const job = BitcoinWallet.fromMaster(this.s.master, { network: net, store: this.vault.store, servers }).then((b) => {
+      if (!this.s) { b.close(); throw new Error("this account is closed"); }
+      this.chains.set(b, true);
+      return b;
+    });
+    this.btc.set(net, { job, servers: want });
+    job.catch(() => { if (this.btc) this.btc.delete(net); });
+    return job;
   }
 
   close() {
     for (const a of this.chains.keys()) a.close();
     this.chains.clear();
+    if (this.btc) this.btc.clear();
     if (this.s) {
       this.s.master.fill(0);
       if (this.s.macRaw instanceof Uint8Array) this.s.macRaw.fill(0);

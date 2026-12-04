@@ -41,9 +41,11 @@ export function apply(op, msg) {
   return out;
 }
 
+const MAX_WORK = 1 << 20;
 export function parse(bytes, msg) {
   const r = reader(bytes);
-  let nodes = 0;
+  let nodes = 0, work = 0;
+  const run = (op, m) => { work += m.length + (op.arg ? op.arg.length : 0); if (work > MAX_WORK) throw new Error("timestamp too costly to check"); return apply(op, m); };
   const node = (m, depth) => {
     if (depth > MAX_DEPTH || ++nodes > MAX_NODES) throw new Error("timestamp too deep");
     const t = { msg: m, atts: [], ops: [] };
@@ -54,11 +56,11 @@ export function parse(bytes, msg) {
         t.atts.push({ kind, payload });
       } else if (UNARY[tag]) {
         const op = { op: UNARY[tag] };
-        t.ops.push({ ...op, next: node(apply(op, m), depth + 1) });
+        t.ops.push({ ...op, next: node(run(op, m), depth + 1) });
       } else if (BINARY[tag]) {
         const op = { op: BINARY[tag], arg: r.bytes(MAX_MSG) };
         if (!op.arg.length) throw new Error("empty timestamp argument");
-        t.ops.push({ ...op, next: node(apply(op, m), depth + 1) });
+        t.ops.push({ ...op, next: node(run(op, m), depth + 1) });
       } else throw new Error(`unsupported timestamp operation 0x${tag.toString(16)}`);
     };
     let tag = r.byte();
@@ -229,7 +231,11 @@ export async function upgrade(t, { upgradeFrom = UPGRADE, fetcher = fetch } = {}
 
 export function anchors(t) {
   const out = [];
-  walk(t, (n) => { for (const a of n.atts) if (a.kind === BITCOIN) { try { out.push({ height: bitcoinHeight(a), root: hex(n.msg.slice().reverse()), size: n.msg.length }); } catch {} } });
+  const go = (n, hashed) => {
+    for (const a of n.atts) if (a.kind === BITCOIN && hashed) { try { out.push({ height: bitcoinHeight(a), root: hex(n.msg.slice().reverse()), size: n.msg.length }); } catch {} }
+    for (const o of n.ops) go(o.next, hashed || o.op === "sha256");
+  };
+  go(t, false);
   return out;
 }
 

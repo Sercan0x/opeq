@@ -48,6 +48,7 @@
   ],
   "sideEffects": [
     "./locks.js",
-    "./index.js"
+    "./index.js",
+    "./bitcoin.js"
   ]
 }
