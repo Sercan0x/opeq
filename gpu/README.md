@@ -52,4 +52,4 @@ About 200 GPU-hours per withdrawal on one RTX 4090, all three puzzles verified b
 
 Since 2026-12-05 each recovered point is hashed in all three encodings Bitcoin accepts (compressed, uncompressed, hybrid), so a sighash gives up to 12 puzzle keys. Candidate numbers in `HIT`/`DBG` lines are `point * 3 + encoding`, matching `pinTries`/`roundTries`. The WebGPU kernel still checks the compressed form only.
 
-With all three encodings (RTX 4090, 2026-12-05, verified 768/768 debug hashes per kernel): pinning 229 M tries/s (21 h per puzzle), round 1 74 M subsets/s (40 h), round 2 99 M subsets/s (30 h), about 91 GPU-hours per withdrawal.
+With all three encodings (RTX 4090, 2026-12-05, verified 768/768 debug hashes per kernel): pinning 229 M tries/s (13 h per puzzle), round 1 74 M subsets/s (39 h), round 2 99 M subsets/s (29 h), about 81 GPU-hours per withdrawal.

@@ -25,7 +25,7 @@ for (let r = 0; r < 2; r++) {
   rounds.push(res);
 }
 const keys = { pin: pin.keyPuzzle, 0: rounds[0].keyPuzzle, 1: rounds[1].keyPuzzle };
-const w = Q.witness(b, pin.tx, 0, rounds.map((x) => x.picks), (tag) => keys[tag]);
+const w = Q.witness(b, pin.tx, 0, rounds.map((x) => x.picks), (tag) => keys[tag], (vals) => { vals["pin:keyNonce"] = pin.keyNonce; rounds.forEach((x, r) => { vals[`${r}:keyNonce`] = x.keyNonce; }); });
 const solved = [pin.h, rounds[0].h, rounds[1].h].map((h) => L.hex(h));
 const accept = (sig, pub) => solved.includes(L.hex(sig)) && Object.values(keys).some((k) => L.hex(k) === L.hex(pub));
 const spend = { ...pin.tx, ins: [{ ...pin.tx.ins[0], scriptSig: w }] };
