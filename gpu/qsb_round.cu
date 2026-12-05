@@ -69,7 +69,7 @@ __global__ void __launch_bounds__(128) qsbRound(const uint32_t* __restrict__ tbl
     uint32_t o = idx * QB + bi;
     if (o >= count) return;
     unsigned long long rank = base + o;
-    if (mode == 1 && o < 64) for (int k = 0; k < 5; k++) dbg[(o * 4 + c) * 5 + k] = h[k];
+    if (mode == 1 && o < 64) for (int k = 0; k < 5; k++) dbg[(o * 12 + c) * 5 + k] = h[k];
     bool hit = mode == 2 ? ((hb(h, 0) & 0xf0u) == 0x30u) : isDer(h);
     if (hit) {
       uint32_t slot = atomicAdd(&outb[0], 1u);
@@ -103,7 +103,7 @@ int main(int argc, char** argv) {
   CK(cudaMalloc(&dHead, head.size() + 1)); CK(cudaMemcpy(dHead, head.data(), head.size(), cudaMemcpyHostToDevice));
   CK(cudaMalloc(&dChunks, chunks.size())); CK(cudaMemcpy(dChunks, chunks.data(), chunks.size(), cudaMemcpyHostToDevice));
   CK(cudaMalloc(&dRest, rest.size() + 1)); CK(cudaMemcpy(dRest, rest.data(), rest.size(), cudaMemcpyHostToDevice));
-  CK(cudaMalloc(&dOut, (1 + 3 * 4096) * 4)); CK(cudaMalloc(&dDbg, 64 * 4 * 5 * 4));
+  CK(cudaMalloc(&dOut, (1 + 3 * 4096) * 4)); CK(cudaMalloc(&dDbg, 64 * 12 * 5 * 4));
   uint32_t* dBig = getenv("QSB_SMALL") ? nullptr : makeBig(dTbl);
   fprintf(stderr, dBig ? "window table built on the GPU\n" : "small table\n");
   uint32_t varEnd = (h.headLen + 10 * (h.n - h.k)) % 64;
@@ -134,14 +134,14 @@ int main(int argc, char** argv) {
     for (uint32_t i = 0; i < k; i++) printf("RHIT %llu %u\n", ((unsigned long long)o[2 + 3 * i] << 32) | o[1 + 3 * i], o[3 + 3 * i]);
     hits += o[0];
     if (mode == 1) {
-      std::vector<uint32_t> d(64 * 4 * 5);
+      std::vector<uint32_t> d(64 * 12 * 5);
       CK(cudaMemcpy(d.data(), dDbg, d.size() * 4, cudaMemcpyDeviceToHost));
-      for (int i = 0; i < 64; i++) for (int c = 0; c < 4; c++) { printf("RDBG %llu %d", start + i, c); for (int w = 0; w < 5; w++) printf(" %08x", d[(i * 4 + c) * 5 + w]); printf("\n"); }
+      for (int i = 0; i < 64; i++) for (int c = 0; c < 12; c++) { printf("RDBG %llu %d", start + i, c); for (int w = 0; w < 5; w++) printf(" %08x", d[(i * 12 + c) * 5 + w]); printf("\n"); }
       break;
     }
     done += n;
     double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-    fprintf(stderr, "%llu subsets, %.1f s, %.2f M subsets/s, %.2f M keys/s, %llu hits\n", done, sec, done / sec / 1e6, done * h.nc / sec / 1e6, hits);
+    fprintf(stderr, "%llu subsets, %.1f s, %.2f M subsets/s, %.2f M puzzle keys/s, %llu hits\n", done, sec, done / sec / 1e6, done * h.nc * 3 / sec / 1e6, hits);
     fflush(stdout);
   }
   return 0;

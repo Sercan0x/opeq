@@ -49,3 +49,5 @@ Each round search ranks the C(150, 9) subsets and rebuilds the sighash from the 
 | round 2 | 122 M subsets/s | 71 h |
 
 About 200 GPU-hours per withdrawal on one RTX 4090, all three puzzles verified bit-exact against the JavaScript reference. The kernels use a 24-bit window table (11 GB, built on the GPU in about a second), PTX carry chains for field multiplication, a separate squaring, batched inversion over 8 tries per thread, unrolled SHA-256 and RIPEMD-160, and precomputed fixed SHA blocks for the round tails. Build with `-DQW=16` for cards with less than 12 GB of memory. `qsb_dertest.cu` checks the strict-DER test against the reference.
+
+Since 2026-12-05 each recovered point is hashed in all three encodings Bitcoin accepts (compressed, uncompressed, hybrid), so a sighash gives up to 12 puzzle keys. Candidate numbers in `HIT`/`DBG` lines are `point * 3 + encoding`, matching `pinTries`/`roundTries`. The WebGPU kernel still checks the compressed form only.

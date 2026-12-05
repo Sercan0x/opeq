@@ -38,7 +38,7 @@ __global__ void pin(const uint32_t* __restrict__ tbl, const uint32_t* __restrict
   batchHashes(zs, tbl, big, cPrm[45], [&](int bi, uint32_t c, const uint32_t* h) {
     uint32_t o = idx * QB + bi;
     if (o >= count) return;
-    if (mode == 1 && o < 64) for (int k = 0; k < 5; k++) dbg[(o * 4 + c) * 5 + k] = h[k];
+    if (mode == 1 && o < 64) for (int k = 0; k < 5; k++) dbg[(o * 12 + c) * 5 + k] = h[k];
     bool hit = mode == 2 ? ((hb(h, 0) & 0xf0u) == 0x30u) : isDer(h);
     if (hit) {
       uint32_t slot = atomicAdd(&outb[0], 1u);
@@ -61,7 +61,7 @@ int main(int argc, char** argv) {
   CK(cudaMemcpyToSymbol(cPrm, job.data(), 48 * 4));
   uint32_t *dTbl, *dOut, *dDbg;
   CK(cudaMalloc(&dTbl, 16448 * 4)); CK(cudaMemcpy(dTbl, job.data() + 48, 16448 * 4, cudaMemcpyHostToDevice));
-  CK(cudaMalloc(&dOut, (1 + 2 * 4096) * 4)); CK(cudaMalloc(&dDbg, 64 * 4 * 5 * 4));
+  CK(cudaMalloc(&dOut, (1 + 2 * 4096) * 4)); CK(cudaMalloc(&dDbg, 64 * 12 * 5 * 4));
   uint32_t* dBig = getenv("QSB_SMALL") ? nullptr : makeBig(dTbl);
   fprintf(stderr, dBig ? "window table built on the GPU\n" : "small table\n");
   const uint32_t chunk = 1u << 24;
@@ -79,14 +79,14 @@ int main(int argc, char** argv) {
     for (uint32_t i = 0; i < k; i++) printf("HIT %u %u %u\n", nhi, o[1 + 2 * i], o[2 + 2 * i]);
     hits += o[0];
     if (mode == 1) {
-      std::vector<uint32_t> d(64 * 4 * 5);
+      std::vector<uint32_t> d(64 * 12 * 5);
       CK(cudaMemcpy(d.data(), dDbg, d.size() * 4, cudaMemcpyDeviceToHost));
-      for (int i = 0; i < 64; i++) for (int c = 0; c < 4; c++) { printf("DBG %u %d", start + i, c); for (int w = 0; w < 5; w++) printf(" %08x", d[(i * 4 + c) * 5 + w]); printf("\n"); }
+      for (int i = 0; i < 64; i++) for (int c = 0; c < 12; c++) { printf("DBG %u %d", start + i, c); for (int w = 0; w < 5; w++) printf(" %08x", d[(i * 12 + c) * 5 + w]); printf("\n"); }
       break;
     }
     done += n;
     double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-    fprintf(stderr, "%llu tries, %.1f s, %.1f M tries/s, %.1f M keys/s, %llu hits\n", (unsigned long long)done, sec, done / sec / 1e6, done * job[45] / sec / 1e6, (unsigned long long)hits);
+    fprintf(stderr, "%llu tries, %.1f s, %.1f M tries/s, %.1f M puzzle keys/s, %llu hits\n", (unsigned long long)done, sec, done / sec / 1e6, done * job[45] * 3 / sec / 1e6, (unsigned long long)hits);
     fflush(stdout);
   }
   return 0;

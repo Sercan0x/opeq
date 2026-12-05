@@ -398,9 +398,9 @@ __device__ __forceinline__ uint32_t rf(int j, uint32_t x, uint32_t y, uint32_t z
   if (j < 64) return (x & z) | (y & ~z);
   return x ^ (y | ~z);
 }
-__device__ __forceinline__ void ripemd(uint32_t* out, const uint32_t* X) {
+__device__ __noinline__ void ripemdBlock(uint32_t* hs, const uint32_t* X) {
   uint32_t x0 = X[0], x1 = X[1], x2 = X[2], x3 = X[3], x4 = X[4], x5 = X[5], x6 = X[6], x7 = X[7], x8 = X[8], x9 = X[9], x10 = X[10], x11 = X[11], x12 = X[12], x13 = X[13], x14 = X[14], x15 = X[15];
-  uint32_t al = 0x67452301u, bl = 0xefcdab89u, cl = 0x98badcfeu, dl = 0x10325476u, el = 0xc3d2e1f0u;
+  uint32_t al = hs[0], bl = hs[1], cl = hs[2], dl = hs[3], el = hs[4];
   uint32_t ar = al, br = bl, cr = cl, dr = dl, er = el, t;
   t = __funnelshift_l(al + (bl ^ cl ^ dl) + x0 + 0x00000000u, al + (bl ^ cl ^ dl) + x0 + 0x00000000u, 11) + el; al = el; el = dl; dl = __funnelshift_l(cl, cl, 10); cl = bl; bl = t;
   t = __funnelshift_l(ar + (br ^ (cr | ~dr)) + x5 + 0x50a28be6u, ar + (br ^ (cr | ~dr)) + x5 + 0x50a28be6u, 8) + er; ar = er; er = dr; dr = __funnelshift_l(cr, cr, 10); cr = br; br = t;
@@ -562,7 +562,27 @@ __device__ __forceinline__ void ripemd(uint32_t* out, const uint32_t* X) {
   t = __funnelshift_l(ar + (br ^ cr ^ dr) + x9 + 0x00000000u, ar + (br ^ cr ^ dr) + x9 + 0x00000000u, 11) + er; ar = er; er = dr; dr = __funnelshift_l(cr, cr, 10); cr = br; br = t;
   t = __funnelshift_l(al + (bl ^ (cl | ~dl)) + x13 + 0xa953fd4eu, al + (bl ^ (cl | ~dl)) + x13 + 0xa953fd4eu, 6) + el; al = el; el = dl; dl = __funnelshift_l(cl, cl, 10); cl = bl; bl = t;
   t = __funnelshift_l(ar + (br ^ cr ^ dr) + x11 + 0x00000000u, ar + (br ^ cr ^ dr) + x11 + 0x00000000u, 11) + er; ar = er; er = dr; dr = __funnelshift_l(cr, cr, 10); cr = br; br = t;
-  out[0] = 0xefcdab89u + cl + dr; out[1] = 0x98badcfeu + dl + er; out[2] = 0x10325476u + el + ar; out[3] = 0xc3d2e1f0u + al + br; out[4] = 0x67452301u + bl + cr;
+  t = hs[1] + cl + dr; hs[1] = hs[2] + dl + er; hs[2] = hs[3] + el + ar; hs[3] = hs[4] + al + br; hs[4] = hs[0] + bl + cr; hs[0] = t;
+}
+__device__ __forceinline__ void ripemd(uint32_t* out, const uint32_t* X) {
+  out[0] = 0x67452301u; out[1] = 0xefcdab89u; out[2] = 0x98badcfeu; out[3] = 0x10325476u; out[4] = 0xc3d2e1f0u;
+  ripemdBlock(out, X);
+}
+__device__ void ripemdKey65(uint32_t* out, uint32_t prefix, const uint32_t* x, const uint32_t* y) {
+  uint32_t X[16];
+  X[0] = prefix | (__byte_perm(x[7], 0, 0x0123) << 8);
+#pragma unroll
+  for (int k = 1; k < 8; k++) X[k] = (__byte_perm(x[8 - k], 0, 0x0123) >> 24) | (__byte_perm(x[7 - k], 0, 0x0123) << 8);
+  X[8] = (__byte_perm(x[0], 0, 0x0123) >> 24) | (__byte_perm(y[7], 0, 0x0123) << 8);
+#pragma unroll
+  for (int k = 9; k < 16; k++) X[k] = (__byte_perm(y[16 - k], 0, 0x0123) >> 24) | (__byte_perm(y[15 - k], 0, 0x0123) << 8);
+  out[0] = 0x67452301u; out[1] = 0xefcdab89u; out[2] = 0x98badcfeu; out[3] = 0x10325476u; out[4] = 0xc3d2e1f0u;
+  ripemdBlock(out, X);
+#pragma unroll
+  for (int k = 0; k < 16; k++) X[k] = 0;
+  X[0] = (__byte_perm(y[0], 0, 0x0123) >> 24) | 0x8000u;
+  X[14] = 520;
+  ripemdBlock(out, X);
 }
 
 __device__ __forceinline__ uint32_t hb(const uint32_t* h, int k) { return (h[k >> 2] >> (8 * (k & 3))) & 255u; }
@@ -695,7 +715,11 @@ __device__ void batchHashes(uint32_t (*zs)[8], const uint32_t* __restrict__ tbl,
     for (int k = 9; k < 14; k++) X[k] = 0;
     X[14] = 264; X[15] = 0;
     uint32_t h[5]; ripemd(h, X);
-    onHash(i >> 2, c, h);
+    onHash(i >> 2, c * 3, h);
+    ripemdKey65(h, 4u, x, y);
+    onHash(i >> 2, c * 3 + 1, h);
+    ripemdKey65(h, 6u + (y[0] & 1u), x, y);
+    onHash(i >> 2, c * 3 + 2, h);
   }
 }
 

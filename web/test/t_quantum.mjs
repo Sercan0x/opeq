@@ -54,5 +54,13 @@ ok(bad(() => QV.checkFunding(master, 0, wrongFund, p)) && bad(() => QV.checkFund
 ok(bad(() => QV.vault(master, 0, { n: 150, rounds: [{ signed: 8, bonus: 2 }, { signed: 7, bonus: 2 }], dummyType: 1 })), "vault settings over Bitcoin's 201-operation limit are refused");
 const broken = { ...solved[0].tx, outs: [{ ...solved[0].tx.outs[0], value: solved[0].tx.outs[0].value + 1n }, solved[0].tx.outs[1]] };
 ok(bad(() => QV.checkWithdrawal(broken, outs[0].script, testAccept)), "a withdrawal that breaks the script rules is caught before funding");
+for (const [name, prefix] of [["uncompressed", 4], ["hybrid", null]]) {
+  const kf = (k) => k.length === 65 && (prefix ? k[0] === prefix : k[0] === 6 || k[0] === 7);
+  const bv = QV.vault(master, 0);
+  const one = QV.solveTranche(bv, QV.template({ txid: fundingTxid, vout: 0 }, p.steps[0]), { pred: easy, tries: 400000, rng, keyFilter: kf });
+  let okc = false; try { okc = QV.checkWithdrawal(one.tx, outs[0].script, testAccept); } catch {}
+  const strict = S.verifyScript(one.tx.ins[0].scriptSig, outs[0].script, S.F.P2SH | S.F.NULLDUMMY | S.F.STRICTENC, { tx: one.tx, index: 0, accept: testAccept });
+  ok(one && okc && (prefix ? true : !strict.ok), `a withdrawal whose three nonce keys are all ${name} passes Bitcoin's consensus rules${prefix ? "" : " (standard-policy STRICTENC alone would refuse it: " + strict.error + ")"}`);
+}
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

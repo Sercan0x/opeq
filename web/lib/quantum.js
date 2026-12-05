@@ -85,13 +85,13 @@ export function template(prev, step) {
   return { version: 1, locktime: 0, ins: [{ txid: unhexRev(prev.txid), vout: prev.vout, scriptSig: new Uint8Array(0), sequence: 0 }], outs: [{ value: step.slice, script: step.hot }, NONCE_OUT()] };
 }
 
-export function solveTranche(b, txTemplate, { pred, tries = 1e9, rng = Math.random, onProgress } = {}) {
-  const pin = V.pinSearch(b, txTemplate, 0, { pred, tries });
+export function solveTranche(b, txTemplate, { pred, tries = 1e9, rng = Math.random, onProgress, keyFilter } = {}) {
+  const pin = V.pinSearch(b, txTemplate, 0, { pred, tries, keyFilter });
   if (!pin) return null;
   if (onProgress) onProgress("pinned");
   const rounds = [];
   for (let r = 0; r < b.params.rounds.length; r++) {
-    const res = V.roundSearch(b, pin.tx, 0, r, { pred, tries, rng });
+    const res = V.roundSearch(b, pin.tx, 0, r, { pred, tries, rng, keyFilter });
     if (!res) return null;
     rounds.push(res);
     if (onProgress) onProgress(`round ${r + 1}`);
