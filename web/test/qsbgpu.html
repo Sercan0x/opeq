@@ -1,0 +1,52 @@
+<!doctype html><html><head><meta charset="utf-8"><title>qsb gpu</title></head><body><pre id="o"></pre>
+<script type="module">
+import * as Q from "../lib/qsb.js";
+import * as V from "../lib/qsbsolve.js";
+import * as QV from "../lib/quantum.js";
+import { GpuSearch, nonceTable, pinParams } from "../lib/qsbgpu.js";
+import { sha256 } from "../lib/sha256.js";
+const log = (...a) => { document.getElementById("o").textContent += a.join(" ") + "\n"; };
+const hex = (b) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+window.runTest = async (bench = 1 << 22) => {
+  const out = { pass: 0, fail: 0, notes: [] };
+  const ok = (c, m) => { if (c) out.pass++; else out.fail++; out.notes.push((c ? "ok   " : "FAIL ") + m); };
+  try {
+    const wgsl = await (await fetch("../lib/qsbgpu.wgsl")).text();
+    const gpu = await GpuSearch.create(wgsl);
+    out.adapter = gpu.adapter.info ? `${gpu.adapter.info.vendor} ${gpu.adapter.info.architecture} ${gpu.adapter.info.description}` : "unknown";
+    const b = Q.build(sha256(new TextEncoder().encode("opeq quantum gpu test")));
+    const step = { slice: 50000n, next: 900000n, hot: Uint8Array.of(0, 20, ...new Uint8Array(20).fill(3)) };
+    const tx = QV.template({ txid: "cd".repeat(32), vout: 0 }, step, b.script);
+    let t = performance.now();
+    const nt = nonceTable(b.nonceSigs[0]);
+    out.tableMs = Math.round(performance.now() - t);
+    const prm = pinParams(b, tx, 0);
+    const start = 123456;
+    const r = await gpu.run(prm, nt.table, { start, count: 64, candidates: nt.count, debug: true });
+    let same = 0, total = 0;
+    for (let i = 0; i < 64; i++) {
+      const tries = V.pinTries(b, V.nonceVary(tx, start + i), 0);
+      tries.forEach((x, c) => {
+        total++;
+        const w = Array.from({ length: 5 }, (_, k) => r.dbg[(i * 4 + c) * 5 + k]);
+        const bytes = new Uint8Array(20); w.forEach((v, k) => { bytes[4 * k] = v & 255; bytes[4 * k + 1] = (v >>> 8) & 255; bytes[4 * k + 2] = (v >>> 16) & 255; bytes[4 * k + 3] = v >>> 24; });
+        if (hex(bytes) === hex(x.h)) same++;
+        else if (out.notes.length < 6) out.notes.push(`mismatch nonce ${start + i} cand ${c}: gpu ${hex(bytes)} cpu ${hex(x.h)}`);
+      });
+    }
+    ok(same === total && total > 0, `GPU puzzle hashes match the CPU reference for 64 nonces x ${nt.count} keys (${same}/${total})`);
+    const easy = await gpu.run(prm, nt.table, { start: 777000, count: 1 << 16, candidates: nt.count, easy: true });
+    let good = 0;
+    for (const hh of easy.hits.slice(0, 40)) { const x = V.pinTries(b, V.nonceVary(tx, hh.nonce), 0)[hh.candidate]; if (x && (x.h[0] & 0xf0) === 0x30) good++; }
+    ok(easy.found > 3000 && good === Math.min(40, easy.hits.length), `easy-target hits are real (${easy.found} found, ${good} rechecked)`);
+    t = performance.now();
+    const strict = await gpu.run(prm, nt.table, { start: 0, count: bench, candidates: nt.count });
+    const sec = (performance.now() - t) / 1000;
+    out.rate = Math.round(bench * nt.count / sec);
+    out.benchSec = sec.toFixed(2);
+    out.strictHits = strict.found;
+  } catch (e) { out.error = String(e && e.stack || e); }
+  return JSON.stringify(out);
+};
+log("ready");
+</script></body></html>

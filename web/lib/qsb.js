@@ -18,11 +18,12 @@ export function tinySig(r, s, hashType) {
   return Uint8Array.of(0x30, 0x06, 0x02, 0x01, r, 0x02, 0x01, s, hashType);
 }
 
-export function tinySigs(count, hashType, skip = 0) {
+export function tinySigs(count, hashType, skip = 0, both = false) {
   const out = [];
   let k = 0;
   for (let r = 1; r <= 127 && out.length < count; r++) {
     if (!liftX(BigInt(r), false)) continue;
+    if (both && !liftX(BigInt(r) + N, false)) continue;
     for (let s = 1; s <= 127 && out.length < count; s++) { if (k++ < skip) continue; out.push(tinySig(r, s, hashType)); }
   }
   if (out.length < count) throw new Error("not enough tiny signatures");
@@ -67,8 +68,9 @@ export function recoverKey(sig, z) {
 
 export function build(seed, params = DEFAULT) {
   const { n, rounds, dummyType } = params;
-  const nonceSigs = tinySigs(1 + rounds.length, SIGHASH_ALL);
-  const dummies = tinySigs(n * rounds.length, dummyType, 1 + rounds.length);
+  const nonceSigs = tinySigs(1 + rounds.length, SIGHASH_ALL, 0, true);
+  const taken = new Set(nonceSigs.map((x) => x.join()));
+  const dummies = tinySigs(n * rounds.length + nonceSigs.length, dummyType).filter((x) => !taken.has(x.join())).slice(0, n * rounds.length);
   const hors = rounds.map((_, r) => horsKeys(seed, r, n));
   const sel = rounds.map((rd) => rd.signed + rd.bonus);
   const items = [];
