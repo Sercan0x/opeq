@@ -1,0 +1,32 @@
+import * as QV from "../lib/quantum.js";
+import * as S from "../lib/script.js";
+import * as L from "../lib/legacy.js";
+import { sha256 } from "../lib/sha256.js";
+
+let pass = 0, fail = 0;
+const ok = (c, m) => { if (c) { pass++; console.log("ok  ", m); } else { fail++; console.log("FAIL", m); } };
+const master = sha256(new TextEncoder().encode("opeq quantum ladder test"));
+const hot = [1, 2, 3].map((i) => Uint8Array.of(0x00, 0x14, ...new Uint8Array(20).fill(i)));
+const p = QV.plan({ total: 10_000_000n, tranches: 3, feeRate: 2, hotScripts: hot });
+ok(p.steps.length === 3 && p.steps.every((s, i) => s.input === (i ? p.steps[i - 1].next : 10_000_000n)), "the plan chains each tranche into the next vault");
+ok(p.steps.reduce((n, s) => n + s.slice + s.fee, 0n) === 10_000_000n, "slices plus fees add up to the vault total");
+let seed = 7;
+const rng = () => { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; return (seed >>> 0) / 4294967296; };
+const easy = (h) => h[3] >= 1 && h[3] <= 12 && h[5 + h[3]] >= 1 && 6 + h[3] + h[5 + h[3]] <= 19;
+const funding = { txid: "ab".repeat(32), vout: 0 };
+const t0 = Date.now();
+const chain = QV.ladder(master, 0, funding, p, { pred: easy, tries: 200000, rng });
+console.log("solved 3 tranches at the easy target in", ((Date.now() - t0) / 1000).toFixed(1), "s");
+const puzzleSet = new Set(chain.flatMap((c) => c.puzzles.map((h) => L.hex(h))));
+const keySet = new Set(chain.flatMap((c) => Object.values(c.keys).map((k) => L.hex(k))));
+const accept = (sig, pub) => puzzleSet.has(L.hex(sig)) && keySet.has(L.hex(pub));
+chain.forEach((c, k) => {
+  const prevScript = c.vaultScript;
+  const r = S.verifyScript(c.tx.ins[0].scriptSig, prevScript, S.F.P2SH | S.F.NULLDUMMY | S.F.CHECKLOCKTIMEVERIFY | S.F.CHECKSEQUENCEVERIFY, { tx: c.tx, index: 0, accept });
+  ok(r.ok, `tranche ${k + 1} spends its vault (${r.error}), ${L.serializeLegacy(c.tx).length} bytes`);
+  ok(L.hex(c.tx.outs[0].script) === L.hex(hot[k]) && c.tx.outs[0].value === c.step.slice, `tranche ${k + 1} pays its slice to the user's own hot address`);
+  if (k < 2) ok(L.hex(c.tx.outs[1].script) === L.hex(chain[k + 1].vaultScript) && L.hex(L.unhex(chain[k + 1].tx.ins[0].txid ? L.hex(chain[k + 1].tx.ins[0].txid.slice().reverse()) : "")) === c.txid, `tranche ${k + 2} spends exactly the vault output tranche ${k + 1} creates`);
+});
+ok(new Set(chain.map((c) => L.hex(c.vaultScript))).size === 3, "every vault in the ladder has its own one-time hash keys");
+console.log(`\n${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);
