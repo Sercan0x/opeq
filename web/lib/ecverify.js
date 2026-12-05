@@ -132,9 +132,11 @@ export function verifyDigest(z, rs, Q) {
   return !!R && md(R[0], N) === r;
 }
 
-export function recover(z, r, s, odd) {
+export function recover(z, r, s, odd, high = false) {
   if (r <= 0n || s <= 0n || r >= N || s >= N) return null;
-  const R = liftX(r, odd);
+  const x = high ? r + N : r;
+  if (x >= P) return null;
+  const R = liftX(x, odd);
   if (!R) return null;
   const ri = inv(r, N);
   return affine(twoMul(md(-z * ri, N), G, md(s * ri, N), R));

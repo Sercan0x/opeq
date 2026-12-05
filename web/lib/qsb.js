@@ -61,7 +61,7 @@ export function sigParts(sig) {
 export function recoverKey(sig, z) {
   const { r, s } = sigParts(sig);
   if (r >= N || s >= N) return null;
-  for (const odd of [false, true]) { const Q = recover(z, r, s, odd); if (Q) return compress(Q); }
+  for (const high of [false, true]) for (const odd of [false, true]) { const Q = recover(z, r, s, odd, high); if (Q) return compress(Q); }
   return null;
 }
 

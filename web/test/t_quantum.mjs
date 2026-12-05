@@ -24,8 +24,9 @@ chain.forEach((c, k) => {
   const prevScript = c.vaultScript;
   const r = S.verifyScript(c.tx.ins[0].scriptSig, prevScript, S.F.P2SH | S.F.NULLDUMMY | S.F.CHECKLOCKTIMEVERIFY | S.F.CHECKSEQUENCEVERIFY, { tx: c.tx, index: 0, accept });
   ok(r.ok, `tranche ${k + 1} spends its vault (${r.error}), ${L.serializeLegacy(c.tx).length} bytes`);
-  ok(L.hex(c.tx.outs[0].script) === L.hex(hot[k]) && c.tx.outs[0].value === c.step.slice, `tranche ${k + 1} pays its slice to the user's own hot address`);
-  if (k < 2) ok(L.hex(c.tx.outs[1].script) === L.hex(chain[k + 1].vaultScript) && L.hex(L.unhex(chain[k + 1].tx.ins[0].txid ? L.hex(chain[k + 1].tx.ins[0].txid.slice().reverse()) : "")) === c.txid, `tranche ${k + 2} spends exactly the vault output tranche ${k + 1} creates`);
+  const hotOut = c.tx.outs[k < 2 ? 1 : 0];
+  ok(L.hex(hotOut.script) === L.hex(hot[k]) && hotOut.value === c.step.slice && c.tx.outs.at(-1).script[0] === 0x6a, `tranche ${k + 1} pays its slice to the user's own hot address and ends with the search nonce`);
+  if (k < 2) ok(L.hex(c.tx.outs[0].script) === L.hex(chain[k + 1].vaultScript) && L.hex(L.unhex(chain[k + 1].tx.ins[0].txid ? L.hex(chain[k + 1].tx.ins[0].txid.slice().reverse()) : "")) === c.txid, `tranche ${k + 2} spends exactly the vault output tranche ${k + 1} creates`);
 });
 ok(new Set(chain.map((c) => L.hex(c.vaultScript))).size === 3, "every vault in the ladder has its own one-time hash keys");
 console.log(`\n${pass} passed, ${fail} failed`);

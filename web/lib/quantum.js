@@ -40,9 +40,12 @@ export function plan({ total, tranches, feeRate, hotScripts }) {
   return { total, fee, steps };
 }
 
+export const NONCE_OUT = () => ({ value: 0n, script: Uint8Array.of(0x6a, 0x08, 0, 0, 0, 0, 0, 0, 0, 0) });
+
 export function template(prev, step, vaultScriptNext) {
-  const outs = [{ value: step.slice, script: step.hot }];
+  const outs = [];
   if (step.next > 0n) outs.push({ value: step.next, script: vaultScriptNext });
+  outs.push({ value: step.slice, script: step.hot }, NONCE_OUT());
   return { version: 1, locktime: 0, ins: [{ txid: unhexRev(prev.txid), vout: prev.vout, scriptSig: new Uint8Array(0), sequence: 0 }], outs };
 }
 
@@ -74,7 +77,7 @@ export function ladder(master, firstIndex, fundingOutpoint, planned, opts = {}) 
     const solved = solveTranche(b, t, opts);
     if (!solved) throw new Error(`tranche ${step.k + 1} could not be solved`);
     out.push({ ...solved, step, vaultScript: b.script });
-    prev = { txid: solved.txid, vout: 1 };
+    prev = { txid: solved.txid, vout: 0 };
   }
   return out;
 }

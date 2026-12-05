@@ -2,12 +2,12 @@ import { ripemd160 } from "./bitcoin.js";
 import { legacySighash } from "./legacy.js";
 import { big } from "./ecverify.js";
 import { isStrictDer, sigParts, recoverKey, scriptCodeFor, roundSigs, SIGHASH_ALL } from "./qsb.js";
-import { liftX } from "./ecverify.js";
+import { liftX, N } from "./ecverify.js";
 
 export function usable(h, pred = isStrictDer) {
   if (!pred(h)) return false;
   const { r, s } = sigParts(h);
-  return r > 0n && s > 0n && !!liftX(r, false);
+  return r > 0n && s > 0n && (!!liftX(r, false) || !!liftX(r + N, false));
 }
 
 const withInput = (tx, index, patch) => ({ ...tx, ins: tx.ins.map((x, k) => (k === index ? { ...x, ...patch } : x)) });
@@ -23,17 +23,25 @@ export function pinKey(b, tx, index, h) {
   return recoverKey(h, big(legacySighash(tx, index, b.script, h[h.length - 1])));
 }
 
-export function pinSearch(b, tx, index, { pred = isStrictDer, tries = 1e6, locktime = 0, sequence = 0 } = {}) {
-  let lt = locktime, seq = sequence;
+export function nonceVary(tx, n) {
+  const last = tx.outs[tx.outs.length - 1];
+  if (last && last.script.length === 10 && last.script[0] === 0x6a && last.script[1] === 0x08) {
+    const sc = last.script.slice();
+    let x = BigInt(n);
+    for (let i = 0; i < 8; i++) { sc[2 + i] = Number(x & 255n); x >>= 8n; }
+    return { ...tx, outs: [...tx.outs.slice(0, -1), { value: last.value, script: sc }] };
+  }
+  return { ...tx, locktime: (n % 4294967296) >>> 0, ins: tx.ins.map((x, k) => (k === 0 ? { ...x, sequence: Math.floor(n / 4294967296) >>> 0 } : x)) };
+}
+
+export function pinSearch(b, tx, index, { pred = isStrictDer, tries = 1e6, start = 0, vary = nonceVary } = {}) {
   for (let n = 0; n < tries; n++) {
-    const cand = { ...withInput(tx, index, { sequence: seq >>> 0 }), locktime: lt >>> 0 };
+    const cand = vary(tx, start + n);
     const t = pinTry(b, cand, index);
     if (t && usable(t.h, pred)) {
       const keyPuzzle = pinKey(b, cand, index, t.h);
-      if (keyPuzzle) return { tx: cand, ...t, keyPuzzle, tries: n + 1 };
+      if (keyPuzzle) return { tx: cand, ...t, keyPuzzle, tries: n + 1, nonce: start + n };
     }
-    seq = (seq + 1) >>> 0;
-    if (seq === sequence >>> 0) lt = (lt + 1) >>> 0;
   }
   return null;
 }
