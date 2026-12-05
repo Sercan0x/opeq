@@ -96,7 +96,7 @@ function launch(s, gpu) {
     cmdline = `./qsb_round round${r}.bin ${start} ${count} ${MODE} ${gpu}`;
     unit = { id, gpu, kind: `round${r}`, start: String(start), count: String(count) };
   }
-  ssh(s, `cd ${REMOTE} && nohup sh -c '${cmdline} > u${id}.out 2> u${id}.err & echo $! > u${id}.pid; wait $!; echo $? > u${id}.fin' > /dev/null 2>&1 & sleep 1; cat u${id}.pid`);
+  ssh(s, `cd ${REMOTE}; nohup sh -c '${cmdline} > u${id}.out 2> u${id}.err & echo $! > u${id}.pid; wait $!; echo $? > u${id}.fin' > /dev/null 2>&1 & sleep 1; cat u${id}.pid`);
   unit.t0 = Date.now();
   s.units.push(unit);
 }
@@ -144,7 +144,7 @@ function tick() {
     writeFileSync(join(dir, "withdrawal.hex"), QV.rawHex(solved.tx));
     s.phase = "done"; s.withdrawalTxid = solved.txid;
     save(s);
-    console.log(`withdrawal solved and checked against the full consensus rules: ${solved.txid}`);
+    console.log(`withdrawal solved and checked against ${TEST ? "the script rules at test level" : "the full consensus rules"}: ${solved.txid}`);
     return;
   }
   for (let g = 0; g < s.gpus; g++) if (!s.units.some((u) => !u.done && u.gpu === g)) launch(s, g);
