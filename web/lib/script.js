@@ -84,6 +84,7 @@ function checkPubKeyEncoding(pub, flags) {
 
 export function checkSig(sig, pub, scriptCode, ctx) {
   if (!sig.length) return false;
+  if (ctx.accept && ctx.accept(sig, pub)) return true;
   const hashType = sig[sig.length - 1];
   const Q = parsePubkey(pub);
   if (!Q) return false;
