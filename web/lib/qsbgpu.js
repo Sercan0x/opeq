@@ -117,3 +117,60 @@ export class GpuSearch {
     return { found: o[0], hits, dbg };
   }
 }
+
+export function binom(n, k) { let r = 1n; for (let i = 0; i < k; i++) r = (r * BigInt(n - i)) / BigInt(i + 1); return r; }
+
+export function unrank(rank, n, k) {
+  const out = [];
+  let r = BigInt(rank);
+  let top = n;
+  for (let i = k; i >= 1; i--) {
+    let c = i - 1;
+    while (c + 1 < top && binom(c + 1, i) <= r) c++;
+    out.push(c);
+    r -= binom(c, i);
+    top = c;
+  }
+  return out;
+}
+
+export function roundJob(b, tx, index, r) {
+  const n = b.params.n, k = b.params.rounds[r].signed + b.params.rounds[r].bonus;
+  const enc = (x) => Uint8Array.of(x.length, ...x);
+  const find = (needle) => { for (let i = 0; i + needle.length <= b.script.length; i++) { let ok = true; for (let j = 0; j < needle.length; j++) if (b.script[i + j] !== needle[j]) { ok = false; break; } if (ok) return i; } return -1; };
+  const chunks = [];
+  for (let pos = 0; pos < n; pos++) chunks.push(enc(b.dummies[r * n + (n - 1 - pos)]));
+  const blockStart = find(chunks[0]);
+  const blockEnd = blockStart + 10 * n;
+  for (let pos = 0; pos < n; pos++) if (find(chunks[pos]) !== blockStart + 10 * pos) throw new Error("dummy block is not contiguous");
+  const noncePush = enc(b.nonceSigs[1 + r]);
+  const nonceAt = find(noncePush);
+  if (nonceAt !== blockEnd + 1) throw new Error("nonce signature is not right after the dummy block");
+  const codeLen = b.script.length - 10 - 10 * k;
+  const ins = tx.ins.map((x, i) => ({ ...x, scriptSig: i === index ? new Uint8Array(codeLen) : new Uint8Array(0) }));
+  const body = serializeLegacy({ ...tx, ins });
+  const pre = new Uint8Array(body.length + 4); pre.set(body); pre[body.length] = SIGHASH_ALL;
+  if (index !== 0) throw new Error("the vault input must be input 0");
+  const vlen = codeLen < 0xfd ? 1 : codeLen <= 0xffff ? 3 : 5;
+  const codeAt = 4 + 1 + 36 + vlen;
+  const prefix = new Uint8Array(codeAt + blockStart);
+  prefix.set(pre.subarray(0, codeAt));
+  prefix.set(b.script.subarray(0, blockStart), codeAt);
+  const rest = new Uint8Array((b.script.length - blockEnd - 10) + (pre.length - codeAt - codeLen));
+  rest.set(b.script.subarray(blockEnd, nonceAt), 0);
+  rest.set(b.script.subarray(nonceAt + 10), nonceAt - blockEnd);
+  rest.set(pre.subarray(codeAt + codeLen), b.script.length - blockEnd - 10);
+  const midLen = Math.floor(prefix.length / 64) * 64;
+  const h = new Sha256().update(prefix.subarray(0, midLen));
+  return { n, k, midstate: Uint32Array.from(h.H, (x) => x >>> 0), head: prefix.subarray(midLen), chunks, rest, total: pre.length, space: binom(n, k) };
+}
+
+export function roundPreimage(job, picks) {
+  const skip = new Set(picks.map((j) => job.n - 1 - j));
+  const parts = [job.head];
+  job.chunks.forEach((c, pos) => { if (!skip.has(pos)) parts.push(c); });
+  parts.push(job.rest);
+  const len = parts.reduce((a, x) => a + x.length, 0);
+  const o = new Uint8Array(len); let at = 0; for (const p of parts) { o.set(p, at); at += p.length; }
+  return o;
+}

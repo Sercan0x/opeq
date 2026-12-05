@@ -5,8 +5,6 @@ import * as V from "./qsbsolve.js";
 
 const enc = new TextEncoder();
 export const TAG = "OPEQ Quantum vault v1";
-export const SPEND_VBYTES = 11200;
-export const VAULT_OUT_EXTRA = 12;
 
 export function vaultSeed(master, index) {
   return sha256(enc.encode(`${TAG}|${index}`), master);
@@ -19,34 +17,33 @@ export function vault(master, index, params = Q.DEFAULT) {
 export const txid = (tx) => hex(sha256(sha256(serializeLegacy(tx))).reverse());
 const unhexRev = (h) => Uint8Array.from(h.match(/../g).map((x) => parseInt(x, 16))).reverse();
 
+export const WITHDRAW_VBYTES = 1400;
+
 export function plan({ total, tranches, feeRate, hotScripts }) {
   if (typeof total !== "bigint" || total <= 0n) throw new Error("total must be a positive bigint of satoshis");
   if (!Number.isInteger(tranches) || tranches < 1 || tranches > 50) throw new Error("tranches must be 1 to 50");
   if (!Array.isArray(hotScripts) || hotScripts.length !== tranches) throw new Error("pass one fresh hot-wallet output script per tranche");
   if (!Number.isFinite(feeRate) || feeRate < 1 || feeRate > 500) throw new Error("fee rate must be 1 to 500 sat/vB");
-  const fee = BigInt(Math.ceil(SPEND_VBYTES * feeRate));
+  const fee = BigInt(Math.ceil(WITHDRAW_VBYTES * feeRate));
+  const each = total / BigInt(tranches);
   const steps = [];
-  let left = total;
   for (let k = 0; k < tranches; k++) {
-    const remaining = tranches - k;
-    const out = left - fee;
-    if (out <= 0n) throw new Error("the vault cannot pay the fees for this many tranches");
-    const slice = remaining === 1 ? out : out / BigInt(remaining);
-    const next = out - slice;
-    if (slice < 546n || (remaining > 1 && next < 546n)) throw new Error("a tranche would be dust; use fewer tranches or a larger amount");
-    steps.push({ k, input: left, slice, next, fee, hot: hotScripts[k] });
-    left = next;
+    const amount = k === tranches - 1 ? total - each * BigInt(tranches - 1) : each;
+    const slice = amount - fee;
+    if (slice < 546n) throw new Error("a tranche would be dust; use fewer tranches or a larger amount");
+    steps.push({ k, amount, slice, fee, hot: hotScripts[k] });
   }
   return { total, fee, steps };
 }
 
+export function fundingOutputs(master, firstIndex, planned, params) {
+  return planned.steps.map((s) => ({ value: s.amount, script: vault(master, firstIndex + s.k, params).script }));
+}
+
 export const NONCE_OUT = () => ({ value: 0n, script: Uint8Array.of(0x6a, 0x08, 0, 0, 0, 0, 0, 0, 0, 0) });
 
-export function template(prev, step, vaultScriptNext) {
-  const outs = [];
-  if (step.next > 0n) outs.push({ value: step.next, script: vaultScriptNext });
-  outs.push({ value: step.slice, script: step.hot }, NONCE_OUT());
-  return { version: 1, locktime: 0, ins: [{ txid: unhexRev(prev.txid), vout: prev.vout, scriptSig: new Uint8Array(0), sequence: 0 }], outs };
+export function template(prev, step) {
+  return { version: 1, locktime: 0, ins: [{ txid: unhexRev(prev.txid), vout: prev.vout, scriptSig: new Uint8Array(0), sequence: 0 }], outs: [{ value: step.slice, script: step.hot }, NONCE_OUT()] };
 }
 
 export function solveTranche(b, txTemplate, { pred, tries = 1e9, rng = Math.random, onProgress } = {}) {
@@ -70,19 +67,13 @@ export function solveTranche(b, txTemplate, { pred, tries = 1e9, rng = Math.rand
   return { tx, txid: txid(tx), puzzles: [pin.h, ...rounds.map((x) => x.h)], keys, picks: rounds.map((x) => x.picks) };
 }
 
-export function ladder(master, firstIndex, fundingOutpoint, planned, opts = {}) {
-  const out = [];
-  let prev = fundingOutpoint;
-  for (const step of planned.steps) {
+export function withdrawals(master, firstIndex, fundingTxid, planned, opts = {}) {
+  return planned.steps.map((step) => {
     const b = vault(master, firstIndex + step.k, opts.params);
-    const nextScript = step.next > 0n ? vault(master, firstIndex + step.k + 1, opts.params).script : null;
-    const t = template(prev, step, nextScript);
-    const solved = solveTranche(b, t, opts);
+    const solved = solveTranche(b, template({ txid: fundingTxid, vout: step.k }, step), opts);
     if (!solved) throw new Error(`tranche ${step.k + 1} could not be solved`);
-    out.push({ ...solved, step, vaultScript: b.script });
-    prev = { txid: solved.txid, vout: 0 };
-  }
-  return out;
+    return { ...solved, step, vaultScript: b.script };
+  });
 }
 
 export function rawHex(tx) { return hex(serializeLegacy(tx)); }
@@ -94,7 +85,7 @@ async function kitKey(master) {
 }
 
 export async function sealWithdrawals(master, chain) {
-  const body = enc.encode(JSON.stringify({ v: 1, withdrawals: chain.map((c) => ({ txid: c.txid, hex: rawHex(c.tx), slice: String(c.step.slice), next: String(c.step.next), fee: String(c.step.fee) })) }));
+  const body = enc.encode(JSON.stringify({ v: 1, withdrawals: chain.map((c) => ({ txid: c.txid, hex: rawHex(c.tx), amount: String(c.step.amount), slice: String(c.step.slice), fee: String(c.step.fee) })) }));
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: enc.encode(KIT_TAG) }, await kitKey(master), body));
   return { format: KIT_TAG, iv: hex(iv), data: hex(ct) };
