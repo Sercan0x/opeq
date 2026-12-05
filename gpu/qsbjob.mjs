@@ -6,6 +6,8 @@ import { nonceTable, pinParams, roundJob, unrank } from "../web/lib/qsbgpu.js";
 import { sha256 } from "../web/lib/sha256.js";
 
 const [cmd, dir, file] = process.argv.slice(2);
+const easyRun = process.argv.includes("easy");
+const real = (t) => t && (easyRun ? (t.h[0] & 0xf0) === 0x30 : Q.isStrictDer(t.h) && V.usable(t.h));
 const hex = (b) => Buffer.from(b).toString("hex");
 const b = Q.build(sha256(new TextEncoder().encode("opeq quantum gpu test")));
 const step = { slice: 50000n, next: 900000n, hot: Uint8Array.of(0, 20, ...new Uint8Array(20).fill(3)) };
@@ -35,15 +37,16 @@ if (cmd === "export") {
       const words = p.slice(3).map((w) => parseInt(w, 16));
       const bytes = Buffer.alloc(20); words.forEach((w, k) => bytes.writeUInt32LE(w >>> 0, 4 * k));
       if (bytes.toString("hex") === hex(t.h)) dbgOk++;
-    } else if (p[0] === "HIT" && hitAll < 200) {
-      const n = Number(p[1]) * 2 ** 32 + Number(p[2]), c = Number(p[3]);
+    } else if (p[0] === "HIT") {
+      const n = BigInt(p[1]) * 2n ** 32n + BigInt(p[2]), c = Number(p[3]);
+      if (n > BigInt(Number.MAX_SAFE_INTEGER)) continue;
       hitAll++;
-      const t = tries(n)[c];
-      if (t && (Q.isStrictDer(t.h) || (t.h[0] & 0xf0) === 0x30)) hitOk++;
+      const t = tries(Number(n))[c];
+      if (real(t)) hitOk++;
     }
   }
   console.log(`debug hashes matching the CPU reference: ${dbgOk}/${dbgAll}; hits confirmed: ${hitOk}/${hitAll}`);
-  process.exit(dbgOk === dbgAll && hitOk === hitAll ? 0 : 1);
+  process.exit(dbgOk === dbgAll && hitOk === hitAll && dbgAll + hitAll > 0 ? 0 : 1);
 } else if (cmd === "export-round") {
   const r = Number(file || 0);
   const job = roundJob(b, tx, 0, r);
@@ -69,14 +72,14 @@ if (cmd === "export") {
       dbgAll++;
       const bytes = Buffer.alloc(20); p.slice(3).forEach((w, k) => bytes.writeUInt32LE(parseInt(w, 16) >>> 0, 4 * k));
       if (bytes.toString("hex") === hex(t.h)) dbgOk++;
-    } else if (p[0] === "RHIT" && hitAll < 100) {
+    } else if (p[0] === "RHIT") {
       hitAll++;
       const t = tries(p[1])[Number(p[2])];
-      if (t && (Q.isStrictDer(t.h) || (t.h[0] & 0xf0) === 0x30)) hitOk++;
+      if (real(t)) hitOk++;
     }
   }
   console.log(`round ${r + 1}: debug hashes matching the CPU reference: ${dbgOk}/${dbgAll}; hits confirmed: ${hitOk}/${hitAll}`);
-  process.exit(dbgOk === dbgAll && hitOk === hitAll ? 0 : 1);
+  process.exit(dbgOk === dbgAll && hitOk === hitAll && dbgAll + hitAll > 0 ? 0 : 1);
 } else {
   console.log("usage: node gpu/qsbjob.mjs export <dir> | verify <dir> <out.txt> | export-round <dir> <round 0|1> | verify-round <dir> <out.txt> <round 0|1>");
   process.exit(2);

@@ -56,6 +56,7 @@ int main(int argc, char** argv) {
   uint32_t nhi = strtoul(argv[2], 0, 10), start = strtoul(argv[3], 0, 10);
   uint64_t count = strtoull(argv[4], 0, 10);
   int mode = atoi(argv[5]);
+  if ((uint64_t)start + count > (1ull << 32)) { fprintf(stderr, "start + count must stay below 2^32; use the next nhi for more\n"); return 2; }
   if (argc > 6) CK(cudaSetDevice(atoi(argv[6])));
   CK(cudaMemcpyToSymbol(cPrm, job.data(), 48 * 4));
   uint32_t *dTbl, *dOut, *dDbg;
@@ -69,7 +70,8 @@ int main(int argc, char** argv) {
   while (done < count) {
     uint32_t n = (uint32_t)((count - done) < chunk ? (count - done) : chunk);
     CK(cudaMemset(dOut, 0, 4));
-    pin<<<(n / QB + 127) / 128, 128>>>(dTbl, dBig, start + (uint32_t)done, nhi, n, mode, dOut, dDbg);
+    pin<<<((n + QB - 1) / QB + 127) / 128, 128>>>(dTbl, dBig, start + (uint32_t)done, nhi, n, mode, dOut, dDbg);
+    CK(cudaGetLastError());
     CK(cudaDeviceSynchronize());
     std::vector<uint32_t> o(1 + 2 * 4096);
     CK(cudaMemcpy(o.data(), dOut, o.size() * 4, cudaMemcpyDeviceToHost));

@@ -17,21 +17,21 @@ Each spend reveals the two pinning keys, and for each round the selection indice
 All three puzzles must hold again for `T'`, because every nonce signature is SIGHASH_ALL:
 
 1. **Pinning.** Some recovery key of the pinning nonce signature for `T'` must RIPEMD-160 to a strict-DER signature whose `r` (or `r + n`) is a curve x-coordinate.
-2. **Round 1.** The attacker must select exactly the 8 signed dummies whose preimages were revealed (each signed selection needs a preimage, and he knows exactly 8), plus one free bonus pick from the rest of the pool. Bonus picks that point at already chosen items add about 11 more options. 153 options.
-3. **Round 2.** The 7 revealed signed dummies plus two free bonus picks: C(143,2) plus degenerate picks, about 11,869 options.
+2. **Round 1.** The attacker must select exactly the 8 signed dummies whose preimages were revealed (each signed selection needs a preimage, and he knows exactly 8), plus one free bonus pick from the rest of the pool: 142 options. Bonus picks that point at already chosen items, the nonce or the multisig dummy all fail (tested), so they add nothing.
+3. **Round 2.** The 7 revealed signed dummies plus two free bonus picks: C(143,2) = 10,153 options.
 
 ## Numbers
 
 DER validity of a random 20-byte value: 2^-46.42. A DER hit is usable for key recovery with probability 3/4 (x = r or x = r + n). The search space per round is C(150,9) = 2^46.24.
 
-| keys per sighash | per-sighash hit | honest work | expected solutions per round | attacker work | under Grover |
+Each recovered nonce point can be pushed in three encodings that consensus accepts: compressed (02/03), uncompressed (04) and hybrid (06/07, rejected only by the STRICTENC policy). Each encoding hashes to a different puzzle value, so an attacker gets 3 tries per recovered point.
+
+| puzzle keys per sighash | per-sighash hit | honest work | expected solutions per round | attacker work | under Grover |
 |---|---|---|---|---|---|
-| 2 (one x, both parities) | 2^-45.83 | 2^47.4 | 1.33 | 2^116.7 | ~2^58.3 |
-| 4 (x = r and r + n) | 2^-44.83 | 2^46.4 | 2.65 | 2^113.7 | ~2^56.8 |
+| 4 (x = r and r + n, compressed only) | 2^-44.83 | 2^46.4 | 2.65 | 2^114.0 | ~2^57 |
+| 12 (all three encodings) | 2^-43.25 | 2^44.8 | 7.9 | 2^109.3 | ~2^54.6 |
 
-The attacker work is the expected number of candidate transactions `T'` to try, about one sighash and four key recoveries each. QSB's paper gives 2^118 for its Config A. The difference comes from counting all recovery keys, which helps the honest spender and the attacker alike.
-
-We use four keys per sighash: it halves the honest cost and makes each round solvable with high probability (2.65 expected solutions instead of 1.33). It costs 3 bits of security.
+The attacker work is the expected number of candidate transactions `T'` to try and must be read from the 12-key row, because the attacker may use every encoding. Our solver today uses the 4 compressed keys; using all encodings would make the honest search about 3 times cheaper at no further security cost, since the attacker already has them. QSB's paper gives 2^118 for its Config A; the difference is that we count all recovery keys and encodings.
 
 ## Our changes to QSB
 
@@ -58,9 +58,27 @@ Mitigations:
 - Offer self-solving (slow, private) and say clearly that an outsourced solver learns the withdrawals it solved.
 - Keep each tranche small enough that a future Grover attack on one tranche is not worth its cost, and migrate the ladder to a post-quantum output type (BIP-360 or successor) as soon as Bitcoin has one.
 
+## One-time rule: never solve a vault twice
+
+Each withdrawal reveals the preimages of its signed selections. If two different withdrawals of the same vault ever become public (a re-solve to raise a stuck fee, or two leaked kits), the attacker knows 16 round-1 and 14 round-2 preimages, and his work falls to about 2^84. The code therefore solves each vault once, from the funding transaction itself, and a stuck withdrawal is bumped only by spending its hot output (CPFP, sent to the miner as a package), never by solving the vault again.
+
+## Third-party malleability
+
+Nothing in the scriptSig is signed. Anyone can re-encode keys, pad numbers or add pushes without breaking validity, which changes the withdrawal's txid and can lower its fee rate by inflating it. Coins cannot be redirected (outputs are committed), but wallets must track a withdrawal by the vault outpoint it spends, not by txid.
+
+## Funding and relay
+
+The vault outputs are bare 9.8 KB scripts, so the funding transaction is non-standard too and must also go to the miner directly. Tranches are capped at 10 per funding transaction (about 98 KB). The funding transaction may spend only SegWit or Taproot inputs, so its txid is fixed before signing and the withdrawals can be solved before it is broadcast; the code checks every vault output against the plan.
+
+Standard nodes reject QSB spends even with `-acceptnonstdtxn`, through the `CONST_SCRIPTCODE` policy ("Signature is found in scriptCode"), because FindAndDelete has to remove signatures. This is policy, not consensus.
+
+## Tested against Bitcoin Core
+
+On a local regtest chain with Bitcoin Core 32.1: the funding transaction was built unsigned, its txid computed, then signed by Core's wallet; Core reported the same txid, accepted the 9,781-byte vault output and mined it. A withdrawal whose puzzles were solved only at test difficulty, mined directly with `generateblock`, was rejected by Core's consensus check at the puzzle signature ("Non-canonical DER signature"), the same place and reason our interpreter gives. A withdrawal at full difficulty (about 200 RTX 4090 hours) has not been run yet.
+
 ## Not covered by this note
 
 - An independent review of the script and the counting above.
-- Implementation bugs in the solver and the witness builder beyond our tests.
+- Implementation bugs in the solver and the witness builder beyond our tests and the first attack round (2026-12-05).
 - Miner behaviour: the transactions are non-standard and depend on miner-direct submission (MARA Slipstream).
 - Soft-fork risk: FindAndDelete removal (proposed in 2019, not in BIP-54), and BIP-361 phase B, which does not define hash-secured legacy scripts.

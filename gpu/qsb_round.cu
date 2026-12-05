@@ -92,6 +92,7 @@ int main(int argc, char** argv) {
   if (argc > 5) CK(cudaSetDevice(atoi(argv[5])));
   static unsigned long long bin[151][17];
   for (int n = 0; n <= 150; n++) for (int k = 0; k <= 16; k++) bin[n][k] = k == 0 ? 1 : n == 0 ? 0 : bin[n - 1][k - 1] + bin[n - 1][k];
+  if (start + count < start || start + count > bin[h.n][h.k]) { fprintf(stderr, "ranks must stay below C(n, k) = %llu\n", bin[h.n][h.k]); return 2; }
   CK(cudaMemcpyToSymbol(cH, &h, sizeof h));
   CK(cudaMemcpyToSymbol(cBin, bin, sizeof bin));
   std::vector<uint32_t> ch16(150 * 5);
@@ -124,7 +125,8 @@ int main(int argc, char** argv) {
   while (done < count) {
     uint32_t n = (uint32_t)((count - done) < chunk ? (count - done) : chunk);
     CK(cudaMemset(dOut, 0, 4));
-    qsbRound<<<(n / QB + 127) / 128, 128>>>(dTbl, dBig, dHead, dChunks, dRest, dFixed, fill, fixedBlocks, start + done, n, mode, dOut, dDbg);
+    qsbRound<<<((n + QB - 1) / QB + 127) / 128, 128>>>(dTbl, dBig, dHead, dChunks, dRest, dFixed, fill, fixedBlocks, start + done, n, mode, dOut, dDbg);
+    CK(cudaGetLastError());
     CK(cudaDeviceSynchronize());
     std::vector<uint32_t> o(1 + 3 * 4096);
     CK(cudaMemcpy(o.data(), dOut, o.size() * 4, cudaMemcpyDeviceToHost));

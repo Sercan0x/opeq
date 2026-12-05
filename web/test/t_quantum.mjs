@@ -14,9 +14,11 @@ ok(outs.length === 3 && new Set(outs.map((o) => L.hex(o.script))).size === 3 && 
 let seed = 7;
 const rng = () => { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; return (seed >>> 0) / 4294967296; };
 const easy = (h) => h[3] >= 1 && h[3] <= 12 && h[5 + h[3]] >= 1 && 6 + h[3] + h[5 + h[3]] <= 19;
-const fundingTxid = "ab".repeat(32);
+const fundingTx = { version: 2, locktime: 0, ins: [{ txid: new Uint8Array(32).fill(0xab), vout: 1, scriptSig: new Uint8Array(0), sequence: 0xfffffffd }], outs: outs };
+const fundingTxid = QV.txid(fundingTx);
 const t0 = Date.now();
-const solved = QV.withdrawals(master, 0, fundingTxid, p, { pred: easy, tries: 200000, rng });
+const testAccept = (sig) => sig.length === 20;
+const solved = QV.withdrawals(master, 0, fundingTx, p, { pred: easy, tries: 200000, rng, testAccept });
 console.log("solved 3 withdrawals at the easy target in", ((Date.now() - t0) / 1000).toFixed(1), "s");
 const puzzleSet = new Set(solved.flatMap((c) => c.puzzles.map((h) => L.hex(h))));
 const keySet = new Set(solved.flatMap((c) => Object.values(c.keys).map((k) => L.hex(k))));
@@ -33,6 +35,9 @@ ok(!S.verifyScript(other.tx.ins[0].scriptSig, outs[0].script, S.F.P2SH | S.F.NUL
 const sealed = await QV.sealWithdrawals(master, solved);
 const sj = JSON.stringify(sealed);
 ok(!solved.some((c) => sj.includes(c.txid)), "the stored withdrawals reveal neither transactions nor txids");
+const rolled = { ...sealed, first: 1 };
+let rb = null; try { await QV.openWithdrawals(master, rolled); } catch (e) { rb = e.message; }
+ok(!!rb, "a file cannot be passed off as another vault's withdrawals");
 const opened = await QV.openWithdrawals(master, sealed);
 ok(opened.withdrawals.length === 3 && opened.withdrawals.every((w, i) => w.hex === QV.rawHex(solved[i].tx)), "the same words open them again exactly");
 let wrong = null; try { await QV.openWithdrawals(sha256(new TextEncoder().encode("other words")), sealed); } catch (e) { wrong = e.message; }
@@ -40,5 +45,14 @@ ok(wrong && /other words/.test(wrong), "other words cannot open them");
 const flipped = { ...sealed, data: sealed.data.slice(0, 10) + (sealed.data[10] === "0" ? "1" : "0") + sealed.data.slice(11) };
 let tamper = null; try { await QV.openWithdrawals(master, flipped); } catch (e) { tamper = e.message; }
 ok(!!tamper, "a changed file is refused");
+const bad = (f) => { try { f(); return false; } catch { return true; } };
+ok(bad(() => QV.plan({ total: 10_000_000n, tranches: 1, feeRate: 2, hotScripts: [new Uint8Array(0)] })) && bad(() => QV.plan({ total: 10_000_000n, tranches: 1, feeRate: 2, hotScripts: [Uint8Array.of(0x6a)] })) && bad(() => QV.plan({ total: 10_000_000n, tranches: 2, feeRate: 2, hotScripts: [hot[0], hot[0]] })), "empty, OP_RETURN and repeated hot addresses are refused");
+ok(bad(() => QV.plan({ total: 10n ** 30n, tranches: 1, feeRate: 2, hotScripts: [hot[0]] })) && bad(() => QV.vaultSeed(master, "1")) && bad(() => QV.vaultSeed(master, -1)), "impossible amounts and vault numbers are refused");
+const wrongFund = { ...fundingTx, outs: [{ ...outs[0], value: outs[0].value - 1n }, outs[1], outs[2]] };
+const legacyFund = { ...fundingTx, ins: [{ ...fundingTx.ins[0], scriptSig: Uint8Array.of(0x51) }] };
+ok(bad(() => QV.checkFunding(master, 0, wrongFund, p)) && bad(() => QV.checkFunding(master, 0, legacyFund, p)), "a funding transaction with a wrong amount or a non-SegWit input is refused");
+ok(bad(() => QV.vault(master, 0, { n: 150, rounds: [{ signed: 8, bonus: 2 }, { signed: 7, bonus: 2 }], dummyType: 1 })), "vault settings over Bitcoin's 201-operation limit are refused");
+const broken = { ...solved[0].tx, outs: [{ ...solved[0].tx.outs[0], value: solved[0].tx.outs[0].value + 1n }, solved[0].tx.outs[1]] };
+ok(bad(() => QV.checkWithdrawal(broken, outs[0].script, testAccept)), "a withdrawal that breaks the script rules is caught before funding");
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
