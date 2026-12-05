@@ -62,7 +62,10 @@ export function solveTranche(b, txTemplate, { pred, tries = 1e9, rng = Math.rand
   }
   const keys = { pin: pin.keyPuzzle };
   rounds.forEach((x, r) => { keys[r] = x.keyPuzzle; });
-  const scriptSig = Q.witness(b, pin.tx, 0, rounds.map((x) => x.picks), (tag) => keys[tag]);
+  const scriptSig = Q.witness(b, pin.tx, 0, rounds.map((x) => x.picks), (tag) => keys[tag], (vals) => {
+    vals["pin:keyNonce"] = pin.keyNonce;
+    rounds.forEach((x, r) => { vals[`${r}:keyNonce`] = x.keyNonce; });
+  });
   const tx = { ...pin.tx, ins: [{ ...pin.tx.ins[0], scriptSig }] };
   return { tx, txid: txid(tx), puzzles: [pin.h, ...rounds.map((x) => x.h)], keys, picks: rounds.map((x) => x.picks) };
 }
@@ -83,3 +86,25 @@ export function ladder(master, firstIndex, fundingOutpoint, planned, opts = {}) 
 }
 
 export function rawHex(tx) { return hex(serializeLegacy(tx)); }
+
+const KIT_TAG = "OPEQ Quantum withdrawals v1";
+async function kitKey(master) {
+  const raw = sha256(enc.encode(KIT_TAG), master);
+  try { return await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]); } finally { raw.fill(0); }
+}
+
+export async function sealWithdrawals(master, chain) {
+  const body = enc.encode(JSON.stringify({ v: 1, withdrawals: chain.map((c) => ({ txid: c.txid, hex: rawHex(c.tx), slice: String(c.step.slice), next: String(c.step.next), fee: String(c.step.fee) })) }));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: enc.encode(KIT_TAG) }, await kitKey(master), body));
+  return { format: KIT_TAG, iv: hex(iv), data: hex(ct) };
+}
+
+export async function openWithdrawals(master, sealed) {
+  if (!sealed || sealed.format !== KIT_TAG || !/^[0-9a-f]{24}$/.test(sealed.iv) || !/^([0-9a-f]{2})+$/.test(sealed.data)) throw new Error("not an OPEQ Quantum withdrawal file");
+  const un = (h) => Uint8Array.from(h.match(/../g).map((x) => parseInt(x, 16)));
+  let pt;
+  try { pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: un(sealed.iv), additionalData: enc.encode(KIT_TAG) }, await kitKey(master), un(sealed.data)); }
+  catch { throw new Error("these withdrawals belong to other words, or the file was changed"); }
+  return JSON.parse(new TextDecoder().decode(pt));
+}

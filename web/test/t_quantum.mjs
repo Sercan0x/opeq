@@ -29,5 +29,15 @@ chain.forEach((c, k) => {
   if (k < 2) ok(L.hex(c.tx.outs[0].script) === L.hex(chain[k + 1].vaultScript) && L.hex(L.unhex(chain[k + 1].tx.ins[0].txid ? L.hex(chain[k + 1].tx.ins[0].txid.slice().reverse()) : "")) === c.txid, `tranche ${k + 2} spends exactly the vault output tranche ${k + 1} creates`);
 });
 ok(new Set(chain.map((c) => L.hex(c.vaultScript))).size === 3, "every vault in the ladder has its own one-time hash keys");
+const sealed = await QV.sealWithdrawals(master, chain);
+const sj = JSON.stringify(sealed);
+ok(!chain.some((c) => sj.includes(c.txid)) && !sj.includes(QV.rawHex(chain[0].tx).slice(200, 260)), "the stored withdrawals reveal neither transactions nor txids");
+const opened = await QV.openWithdrawals(master, sealed);
+ok(opened.withdrawals.length === 3 && opened.withdrawals.every((w, i) => w.hex === QV.rawHex(chain[i].tx)), "the same words open them again exactly");
+let wrong = null; try { await QV.openWithdrawals(sha256(new TextEncoder().encode("other words")), sealed); } catch (e) { wrong = e.message; }
+ok(wrong && /other words/.test(wrong), "other words cannot open them");
+const flipped = { ...sealed, data: sealed.data.slice(0, 10) + (sealed.data[10] === "0" ? "1" : "0") + sealed.data.slice(11) };
+let tamper = null; try { await QV.openWithdrawals(master, flipped); } catch (e) { tamper = e.message; }
+ok(!!tamper, "a changed file is refused");
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
