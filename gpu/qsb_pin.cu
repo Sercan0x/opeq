@@ -7,6 +7,7 @@
 
 #define CK(x) do { cudaError_t e = (x); if (e != cudaSuccess) { fprintf(stderr, "cuda %s at %d\n", cudaGetErrorString(e), __LINE__); exit(1); } } while (0)
 
+#define QSB_RIPEMD_INLINE
 #include "qsb_common.cuh"
 
 __constant__ uint32_t cPrm[48];

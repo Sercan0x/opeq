@@ -398,7 +398,12 @@ __device__ __forceinline__ uint32_t rf(int j, uint32_t x, uint32_t y, uint32_t z
   if (j < 64) return (x & z) | (y & ~z);
   return x ^ (y | ~z);
 }
-__device__ __noinline__ void ripemdBlock(uint32_t* hs, const uint32_t* X) {
+#ifdef QSB_RIPEMD_INLINE
+#define QSB_RIPEMD_ATTR __forceinline__
+#else
+#define QSB_RIPEMD_ATTR __noinline__
+#endif
+__device__ QSB_RIPEMD_ATTR void ripemdBlock(uint32_t* hs, const uint32_t* X) {
   uint32_t x0 = X[0], x1 = X[1], x2 = X[2], x3 = X[3], x4 = X[4], x5 = X[5], x6 = X[6], x7 = X[7], x8 = X[8], x9 = X[9], x10 = X[10], x11 = X[11], x12 = X[12], x13 = X[13], x14 = X[14], x15 = X[15];
   uint32_t al = hs[0], bl = hs[1], cl = hs[2], dl = hs[3], el = hs[4];
   uint32_t ar = al, br = bl, cr = cl, dr = dl, er = el, t;
