@@ -39,3 +39,13 @@ Mode 1 prints the RIPEMD-160 puzzle hash of every recovery key for 64 tries, mod
 prints tries and recovery keys per second as it goes.
 
 Each round search ranks the C(150, 9) subsets and rebuilds the sighash from the first deleted dummy onward: about 6.6 KB per try in round 1 and 1.7 KB in round 2.
+
+## Measured speed (RTX 4090, CUDA 13.4, 2026-12-05)
+
+| search | rate | expected time per puzzle |
+|---|---|---|
+| pinning | 278 M tries/s | 31 h |
+| round 1 | 91 M subsets/s | 95 h |
+| round 2 | 122 M subsets/s | 71 h |
+
+About 200 GPU-hours per withdrawal on one RTX 4090, all three puzzles verified bit-exact against the JavaScript reference. The kernels use a 24-bit window table (11 GB, built on the GPU in about a second), PTX carry chains for field multiplication, a separate squaring, batched inversion over 8 tries per thread, unrolled SHA-256 and RIPEMD-160, and precomputed fixed SHA blocks for the round tails. Build with `-DQW=16` for cards with less than 12 GB of memory. `qsb_dertest.cu` checks the strict-DER test against the reference.
