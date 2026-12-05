@@ -70,7 +70,7 @@ __global__ void __launch_bounds__(128) qsbRound(const uint32_t* __restrict__ tbl
     if (o >= count) return;
     unsigned long long rank = base + o;
     if (mode == 1 && o < 64) for (int k = 0; k < 5; k++) dbg[(o * 12 + c) * 5 + k] = h[k];
-    bool hit = mode == 2 ? ((hb(h, 0) & 0xf0u) == 0x30u) : isDer(h);
+    bool hit = mode == 2 ? ((hb(h, 0) & 0xf0u) == 0x30u) : mode == 3 ? testLevel(h) : isDer(h);
     if (hit) {
       uint32_t slot = atomicAdd(&outb[0], 1u);
       if (slot < 4096) { outb[1 + 3 * slot] = (uint32_t)rank; outb[2 + 3 * slot] = (uint32_t)(rank >> 32); outb[3 + 3 * slot] = c; }
@@ -79,7 +79,7 @@ __global__ void __launch_bounds__(128) qsbRound(const uint32_t* __restrict__ tbl
 }
 
 int main(int argc, char** argv) {
-  if (argc < 5) { fprintf(stderr, "usage: qsb_round <round.bin> <start rank> <count> <mode: 0 search, 1 debug, 2 easy> [device]\n"); return 2; }
+  if (argc < 5) { fprintf(stderr, "usage: qsb_round <round.bin> <start rank> <count> <mode: 0 search, 1 debug, 2 easy, 3 test level> [device]\n"); return 2; }
   FILE* f = fopen(argv[1], "rb"); if (!f) { perror("job"); return 2; }
   Hdr h;
   if (fread(&h, sizeof h, 1, f) != 1 || h.magic != 0x51534252u) { fprintf(stderr, "not a round job\n"); return 2; }

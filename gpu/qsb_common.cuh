@@ -591,6 +591,12 @@ __device__ void ripemdKey65(uint32_t* out, uint32_t prefix, const uint32_t* x, c
 }
 
 __device__ __forceinline__ uint32_t hb(const uint32_t* h, int k) { return (h[k >> 2] >> (8 * (k & 3))) & 255u; }
+__device__ bool testLevel(const uint32_t* h) {
+  uint32_t h3 = hb(h, 3);
+  if (hb(h, 0) != 0x30u || h3 < 1 || h3 > 12) return false;
+  uint32_t sl = hb(h, 5 + h3);
+  return sl >= 1 && 6 + h3 + sl <= 19;
+}
 __device__ bool isDer(const uint32_t* h) {
   if (hb(h, 0) != 0x30u || hb(h, 1) != 17u || hb(h, 2) != 2u) return false;
   uint32_t lenR = hb(h, 3);

@@ -96,6 +96,10 @@ export function solveTranche(b, txTemplate, { pred, tries = 1e9, rng = Math.rand
     rounds.push(res);
     if (onProgress) onProgress(`round ${r + 1}`);
   }
+  return assembleWithdrawal(b, pin, rounds);
+}
+
+export function assembleWithdrawal(b, pin, rounds) {
   const keys = { pin: pin.keyPuzzle };
   rounds.forEach((x, r) => { keys[r] = x.keyPuzzle; });
   const scriptSig = Q.witness(b, pin.tx, 0, rounds.map((x) => x.picks), (tag) => keys[tag], (vals) => {
