@@ -113,7 +113,7 @@ function tick() {
   if (s.phase === "done") { console.log("done:", join(dir, "withdrawal.hex")); return; }
   ensureJobs(s);
   const live = s.units.filter((u) => !u.done);
-  const report = live.length ? ssh(s, `cd ${REMOTE} && for i in ${live.map((u) => u.id).join(" ")}; do echo "== $i $( [ -f u$i.fin ] && cat u$i.fin || echo run)"; grep -E '^(HIT|RHIT|NHIDONE)' u$i.out 2>/dev/null; done`) : "";
+  const report = live.length ? ssh(s, `cd ${REMOTE} && for i in ${live.map((u) => u.id).join(" ")}; do echo "== $i $( [ -f u$i.fin ] && cat u$i.fin || echo run)"; grep -E '^(HIT|RHIT|NHIDONE)' u$i.out 2>/dev/null; done; true`) : "";
   const b = vaultOf(s);
   let cur = null;
   for (const line of report.split("\n")) {
