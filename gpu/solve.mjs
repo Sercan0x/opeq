@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
+import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, openSync, closeSync, chmodSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,7 +12,7 @@ const REMOTE = "/root/w";
 const [cmd, dir, ...rest] = process.argv.slice(2);
 const statePath = () => join(dir, "state.json");
 const load = () => JSON.parse(readFileSync(statePath(), "utf8"));
-const save = (s) => writeFileSync(statePath(), JSON.stringify(s, null, 1));
+const save = (s) => { const tmp = statePath() + ".tmp"; writeFileSync(tmp, JSON.stringify(s, null, 1), { mode: 0o600 }); chmodSync(tmp, 0o600); renameSync(tmp, statePath()); };
 const unhex = (h) => L.unhex(h);
 const TEST = !!process.env.QSB_TEST_LEVEL;
 const MODE = TEST ? 3 : 0;
@@ -22,7 +22,7 @@ const checkRoundHit = (b, tx, r, rank, c) => crh(b, tx, r, rank, c, pred);
 const PIN_BLOCKS_RUN = TEST ? 1 : 64;
 const ROUND_UNIT_RUN = TEST ? 2n ** 24n : 2n ** 37n;
 
-function vaultOf(s) { return QV.vault(unhex(s.master), s.index); }
+function vaultOf(s) { return s.seed ? QV.vaultFromSeed(unhex(s.seed)) : QV.vault(unhex(s.master), s.index); }
 function stepOf(s) { return { k: s.vout, amount: BigInt(s.amount), slice: BigInt(s.slice), fee: BigInt(s.fee), hot: unhex(s.hot) }; }
 function templateOf(s) { return QV.template({ txid: s.fundingTxid, vout: s.vout }, stepOf(s)); }
 
@@ -35,16 +35,26 @@ function scp(s, files) {
 
 function init() {
   const setup = JSON.parse(readFileSync(rest[0], "utf8"));
-  mkdirSync(dir, { recursive: true });
+  const setupDir = dirname(rest[0]);
+  if (existsSync(join(setupDir, "withdrawal.hex"))) throw new Error("this vault is already solved; never solve a vault twice");
+  if (existsSync(statePath())) throw new Error(`${dir} already holds a session; never solve a vault twice`);
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  chmodSync(dir, 0o700);
   const fundingTx = L.parseTx(unhex(setup.fundingUnsignedHex));
   const vout = setup.vout || 0;
   if (!Number.isInteger(vout) || vout < 0 || vout >= fundingTx.outs.length) throw new Error("bad vault output index");
   const plan = QV.plan({ total: BigInt(setup.amount), tranches: 1, feeRate: setup.feeRate, hotScripts: [unhex(setup.hot)] });
-  QV.checkFunding(unhex(setup.master), setup.index, { ...fundingTx, outs: [fundingTx.outs[vout]] }, plan);
+  const secret = setup.seed ? { seed: setup.seed } : { master: setup.master };
+  const b = setup.seed ? QV.vaultFromSeed(unhex(setup.seed)) : QV.vault(unhex(setup.master), setup.index);
+  if (!fundingTx.ins.length || fundingTx.ins.some((x) => x.scriptSig.length)) throw new Error("the funding transaction must spend only SegWit or Taproot inputs");
+  const o = fundingTx.outs[vout];
+  if (o.value !== BigInt(setup.amount) || L.hex(o.script) !== L.hex(b.script)) throw new Error(`funding output ${vout} does not pay this vault exactly ${setup.amount} sats`);
+  if (!!setup.test !== TEST) throw new Error(setup.test ? "this is a test-level vault: run with QSB_TEST_LEVEL=1" : "this is a real vault: unset QSB_TEST_LEVEL");
   const fundingTxid = QV.txid(fundingTx);
   const st = plan.steps[0];
-  if (existsSync(statePath())) throw new Error(`${dir} already holds a session; never solve a vault twice`);
-  save({ test: TEST, master: setup.master, index: setup.index, vout, fundingTxid, amount: String(st.amount), slice: String(st.slice), fee: String(st.fee), hot: setup.hot, phase: "pin", units: [], nextPin: 0, nextRound: [0, 0], found: {}, gpuSeconds: 0 });
+  try { closeSync(openSync(join(setupDir, "session.lock"), "wx", 0o600)); } catch { throw new Error(`a solver session was already started for this vault (${join(setupDir, "session.lock")}); never solve a vault twice`); }
+  writeFileSync(join(setupDir, "session.lock"), dir + "\n");
+  save({ test: TEST, ...secret, index: setup.index, vout, fundingTxid, amount: String(st.amount), slice: String(st.slice), fee: String(st.fee), hot: setup.hot, phase: "pin", units: [], nextPin: 0, nextRound: [0, 0], found: {}, gpuSeconds: 0 });
   console.log(`session ready: vault ${setup.index}, funding ${fundingTxid}`);
 }
 
@@ -114,6 +124,7 @@ function stopUnits(s, kind) {
 
 function tick() {
   const s = load();
+  if (!!s.test !== TEST) throw new Error(s.test ? "this session is test-level: run with QSB_TEST_LEVEL=1" : "this session is real: unset QSB_TEST_LEVEL");
   if (s.phase === "done") { console.log("done:", join(dir, "withdrawal.hex")); return; }
   ensureJobs(s);
   const live = s.units.filter((u) => !u.done);
@@ -122,8 +133,9 @@ function tick() {
   let cur = null;
   for (const line of report.split("\n")) {
     const p = line.trim().split(/\s+/);
-    if (p[0] === "==") { cur = s.units[Number(p[1])]; if (p[2] !== "run") { cur.done = p[2] === "0" ? "ok" : "exit " + p[2]; s.gpuSeconds += (Date.now() - cur.t0) / 1000; } continue; }
+    if (p[0] === "==") { cur = /^\d+$/.test(p[1] || "") ? s.units[Number(p[1])] : undefined; if (!cur || cur.done) { cur = null; continue; } if (p[2] !== "run") { cur.done = p[2] === "0" ? "ok" : "exit " + p[2]; s.gpuSeconds += (Date.now() - cur.t0) / 1000; } continue; }
     if (!cur) continue;
+    if ((p[0] === "HIT" && !(p.length === 4 && p.slice(1).every((x) => /^\d{1,10}$/.test(x)))) || (p[0] === "RHIT" && !(p.length === 3 && /^\d{1,20}$/.test(p[1]) && /^\d{1,2}$/.test(p[2])))) continue;
     if ((p[0] === "HIT" || p[0] === "RHIT")) { const key = cur.id + ":" + p.slice(1).join(":"); s.seen = s.seen || {}; if (s.seen[key]) continue; s.seen[key] = 1; }
     if (p[0] === "HIT" && s.phase === "pin" && !s.found.pin) {
       const nonce = Number(p[1]) * 2 ** 32 + Number(p[2]), c = Number(p[3]);
@@ -158,7 +170,6 @@ function tick() {
   save(s);
 }
 
-if (cmd === "init") init();
-else if (cmd === "connect") connect();
-else if (cmd === "tick") tick();
+const run = { init, connect, tick }[cmd];
+if (run && dir) { try { run(); } catch (e) { console.error(e.message); process.exit(1); } }
 else { console.log("usage: node gpu/solve.mjs init <dir> <setup.json> | connect <dir> <host> <port> | tick <dir>"); process.exit(2); }

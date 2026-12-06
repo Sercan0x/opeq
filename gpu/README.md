@@ -58,12 +58,12 @@ With all three encodings (RTX 4090, 2026-12-05, verified 768/768 debug hashes pe
 
 Not yet tested on mainnet and not externally audited. Use regtest or signet until it is.
 
-1. `node gpu/vault.mjs new <dir> --network main|signet|regtest` prints 24 new words. They open the withdrawals; whoever has them can solve their own spend of the vault, so treat them like a private key. `master.key` in the session directory holds the same secret: delete the directory once the kit is sealed and backed up.
+1. `node gpu/vault.mjs new <dir> --network main|signet|regtest` prints 24 new words. They open the withdrawals; whoever has them can solve their own spend of the vault, so treat them like a private key. `master.key` in the session directory holds the same secret: delete the directory once the vault is funded and the kit is backed up. Each tranche directory gets only its own vault seed, never the words.
 2. `node gpu/vault.mjs plan <dir> --amount <sats> --tranches <n> --withdraw-fee-rate <sat/vB> --fund-fee-rate <sat/vB> --hot <addr,...> --change <addr> --utxo <txid:vout:sats:addr>` builds the funding transaction from your own P2WPKH or Taproot coins and writes an unsigned `funding.psbt`. Its txid is printed and cannot change after signing.
-3. Sign the PSBT in your own wallet and do not broadcast it. `node gpu/vault.mjs signed <dir> <hex>` checks that the signed transaction is exactly the planned one.
-4. Solve every tranche: `node gpu/solve.mjs init <dir>/tranche-<k> <dir>/tranche-<k>/setup.json`, then `connect` and `tick` as above. Each tranche directory gets its own `withdrawal.hex`.
-5. `node gpu/vault.mjs seal <dir>` checks every withdrawal against the full consensus rules and the plan, and writes `withdrawals.kit.json`, encrypted under the words.
-6. `node gpu/vault.mjs fund <dir> --submit` sends the funding transaction to MARA Slipstream. It refuses until the kit is sealed and every withdrawal checks out.
-7. Later, from any machine: `node gpu/vault.mjs withdraw withdrawals.kit.json <tranche> --submit` asks for the words and sends that withdrawal to Slipstream.
+3. Sign and finalize the PSBT in your own wallet, save the signed PSBT to a file, and do not broadcast it. Do not bump its fee either: a new txid makes every solved withdrawal useless. `node gpu/vault.mjs signed <dir> <file>` checks that the signed transaction is exactly the planned one, signed with SIGHASH_ALL, and that the coins really hold the amounts you typed (otherwise the difference would go to the miner).
+4. Solve every tranche: `node gpu/solve.mjs init <dir>/tranche-<k> <dir>/tranche-<k>/setup.json`, then `connect` and `tick` as above. Each tranche directory gets its own `withdrawal.hex`. A lock file stops a second session for the same vault.
+5. `node gpu/vault.mjs seal <dir>` checks every withdrawal against the full consensus rules and the funding transaction, and writes `withdrawals.kit.json`, encrypted under the words. A vault is sealed once.
+6. `node gpu/vault.mjs fund <dir> --submit` asks for the words again, checks the coin amounts against the blockchain, and sends the funding transaction to MARA Slipstream. It refuses until the kit is sealed, holds exactly the checked withdrawals, and the words match.
+7. Later, from any machine: `node gpu/vault.mjs withdraw withdrawals.kit.json <tranche> --submit` asks for the words (not shown on screen) and sends that withdrawal to Slipstream.
 
 `--test-level` vaults (regtest and signet only) are solved on the CPU in minutes with `solve-test`, to rehearse the whole flow. Their withdrawals cannot be mined, and `fund` stops before broadcasting.

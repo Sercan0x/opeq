@@ -14,7 +14,12 @@ export function vaultSeed(master, index) {
 }
 
 export function vault(master, index, params = Q.DEFAULT) {
-  const b = Q.build(vaultSeed(master, index), params);
+  return vaultFromSeed(vaultSeed(master, index), params);
+}
+
+export function vaultFromSeed(seed, params = Q.DEFAULT) {
+  if (!(seed instanceof Uint8Array) || seed.length !== 32) throw new Error("vault seed must be 32 bytes");
+  const b = Q.build(seed, params);
   if (b.script.length > 10000 || b.ops > 201) throw new Error("these vault settings break Bitcoin's script limits");
   return b;
 }
@@ -138,11 +143,11 @@ async function kitKey(master) {
 
 const kitAad = (fundingTxid, first) => enc.encode(`${KIT_TAG}|${fundingTxid}|${first}`);
 
-export async function sealWithdrawals(master, chain) {
+export async function sealWithdrawals(master, chain, meta) {
   if (!chain.length) throw new Error("nothing to seal");
   const fundingTxid = chain[0].fundingTxid, first = chain[0].index;
   if (!/^[0-9a-f]{64}$/.test(fundingTxid || "") || !chain.every((c, i) => c.fundingTxid === fundingTxid && c.index === first + i)) throw new Error("withdrawals must come from one funding transaction, in order");
-  const body = enc.encode(JSON.stringify({ v: 1, fundingTxid, first, withdrawals: chain.map((c) => ({ txid: c.txid, hex: rawHex(c.tx), amount: String(c.step.amount), slice: String(c.step.slice), fee: String(c.step.fee) })) }));
+  const body = enc.encode(JSON.stringify({ v: 1, fundingTxid, first, withdrawals: chain.map((c) => ({ txid: c.txid, hex: rawHex(c.tx), amount: String(c.step.amount), slice: String(c.step.slice), fee: String(c.step.fee) })), ...(meta ? { meta } : {}) }));
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: kitAad(fundingTxid, first) }, await kitKey(master), body));
   return { format: KIT_TAG, fundingTxid, first, iv: hex(iv), data: hex(ct) };
