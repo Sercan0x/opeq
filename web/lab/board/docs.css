@@ -68,3 +68,12 @@ pre { margin: 8px 0 0; padding: 14px 16px; border: 1px solid var(--rule); border
   .list > div, .params > div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   .codes { grid-template-columns: minmax(0, 1fr); }
 }
+.doc .fig { display: block; width: 100%; height: auto; margin: 18px 0 4px; border: 1px solid var(--rule); border-radius: 10px; }
+.doc .pts { margin: 8px 0 0; padding-left: 20px; }
+.doc .pts li { margin: 6px 0; }
+.posts { list-style: none; margin: 18px 0 0; padding: 0; }
+.posts li { padding: 18px 0; border-top: 1px solid var(--rule); }
+.posts a { font-size: 19px; font-weight: 650; color: #fff; text-decoration: none; }
+.posts a:hover { text-decoration: underline; }
+.posts p { margin: 6px 0 0; }
+.doc p, .doc li { overflow-wrap: break-word; }
