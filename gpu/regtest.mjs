@@ -32,11 +32,12 @@ if (cmd === "setup") {
   const setup = JSON.parse(readFileSync(file, "utf8"));
   const wd = readFileSync(extra, "utf8").trim();
   const addr = w("getnewaddress", "", "bech32");
-  if (!j(cli("getrawtransaction", setup.fundingTxid, "true")).confirmations) {
+  const conf = () => { try { return j(cli("getrawtransaction", setup.fundingTxid, "true")).confirmations || 0; } catch { return 0; } };
+  if (!conf()) {
     try { cli("sendrawtransaction", setup.fundingSignedHex); } catch (e) { if (!/already|known/.test(String(e.stderr))) throw e; }
     cli("generatetoaddress", "1", addr);
   }
-  console.log("funding confirmations:", j(cli("getrawtransaction", setup.fundingTxid, "true")).confirmations);
+  console.log("funding confirmations:", conf());
   const res = j(cli("generateblock", addr, JSON.stringify([wd])));
   const block = j(cli("getblock", res.hash));
   const wtx = j(cli("decoderawtransaction", wd));

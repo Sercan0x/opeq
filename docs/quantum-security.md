@@ -74,7 +74,7 @@ Standard nodes reject QSB spends even with `-acceptnonstdtxn`, through the `CONS
 
 ## Tested against Bitcoin Core
 
-On a local regtest chain with Bitcoin Core 32.1: the funding transaction was built unsigned, its txid computed, then signed by Core's wallet; Core reported the same txid, accepted the 9,781-byte vault output and mined it. A withdrawal whose puzzles were solved only at test difficulty, mined directly with `generateblock`, was rejected by Core's consensus check at the puzzle signature ("Non-canonical DER signature"), the same place and reason our interpreter gives. A withdrawal at full difficulty (about 200 RTX 4090 hours) has not been run yet.
+On a local regtest chain with Bitcoin Core 32.1: the funding transaction was built unsigned, its txid computed, then signed by Core's wallet; Core reported the same txid, accepted the 9,781-byte vault output and mined it. A withdrawal whose puzzles were solved only at test difficulty, mined directly with `generateblock`, was rejected by Core's consensus check at the puzzle signature ("Non-canonical DER signature"), the same place and reason our interpreter gives. On 2026-12-06 a withdrawal solved at full difficulty (pinning plus both rounds, about 280 RTX 4090 hours in total because of bad luck against an expected ~80) passed our full consensus check with real ECDSA verification and was mined by Bitcoin Core 32.1 with `generateblock` (withdrawal txid f44314191e6ff47ccf0499c7d9b0af08291c86a29e725f32eed9d234740f183f, 1,335 bytes, after the funding transaction confirmed). Core's mempool still refuses it through `CONST_SCRIPTCODE`, as expected.
 
 ## Not covered by this note
 
