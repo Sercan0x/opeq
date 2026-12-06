@@ -37,10 +37,14 @@ function init() {
   const setup = JSON.parse(readFileSync(rest[0], "utf8"));
   mkdirSync(dir, { recursive: true });
   const fundingTx = L.parseTx(unhex(setup.fundingUnsignedHex));
+  const vout = setup.vout || 0;
+  if (!Number.isInteger(vout) || vout < 0 || vout >= fundingTx.outs.length) throw new Error("bad vault output index");
   const plan = QV.plan({ total: BigInt(setup.amount), tranches: 1, feeRate: setup.feeRate, hotScripts: [unhex(setup.hot)] });
-  const fundingTxid = QV.checkFunding(unhex(setup.master), setup.index, fundingTx, plan);
+  QV.checkFunding(unhex(setup.master), setup.index, { ...fundingTx, outs: [fundingTx.outs[vout]] }, plan);
+  const fundingTxid = QV.txid(fundingTx);
   const st = plan.steps[0];
-  save({ test: TEST, master: setup.master, index: setup.index, vout: 0, fundingTxid, amount: String(st.amount), slice: String(st.slice), fee: String(st.fee), hot: setup.hot, phase: "pin", units: [], nextPin: 0, nextRound: [0, 0], found: {}, gpuSeconds: 0 });
+  if (existsSync(statePath())) throw new Error(`${dir} already holds a session; never solve a vault twice`);
+  save({ test: TEST, master: setup.master, index: setup.index, vout, fundingTxid, amount: String(st.amount), slice: String(st.slice), fee: String(st.fee), hot: setup.hot, phase: "pin", units: [], nextPin: 0, nextRound: [0, 0], found: {}, gpuSeconds: 0 });
   console.log(`session ready: vault ${setup.index}, funding ${fundingTxid}`);
 }
 
