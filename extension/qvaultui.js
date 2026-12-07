@@ -105,10 +105,50 @@ function item(rec) {
   return card;
 }
 
+function summary(list) {
+  if (!list.length) return "Lock bitcoin behind hash puzzles. Opens in a tab.";
+  if (list.some((r) => r.status === "solving")) return "A vault is being set up. Open it to continue solving.";
+  if (list.some((r) => r.status === "sealed")) return "A vault is solved and ready to lock.";
+  let amt = 0n, ready = 0;
+  for (const r of list) if (r.status === "funded") for (const s of r.steps) if (!sentOf(r, s.k)) { amt += BigInt(s.slice); ready++; }
+  return ready ? `${btc.fmt(amt)} BTC locked, ${ready} part${ready > 1 ? "s" : ""} ready to take out.` : "Every part has been taken out. Open it to set up a new vault.";
+}
+
+async function openVaultTab() {
+  const url = chrome.runtime.getURL("app.html");
+  try { localStorage.setItem("opeq:chain", "btc"); } catch {}
+  let moved = false;
+  try {
+    const open = (await chrome.runtime.getContexts({ contextTypes: ["TAB"] })).filter((c) => (c.documentUrl || "").startsWith(url) && c.tabId >= 0);
+    if (open.length) {
+      await chrome.tabs.update(open[0].tabId, { active: true, url: `${url}#qvault` });
+      if (open[0].windowId >= 0) await chrome.windows.update(open[0].windowId, { focused: true });
+      moved = true;
+    }
+  } catch {}
+  if (!moved) await chrome.tabs.create({ url: `${url}#qvault` });
+  window.close();
+}
+
+function goVault() {
+  if (location.hash !== "#qvault") return;
+  history.replaceState(null, "", location.pathname);
+  const li = document.querySelector('#chain-menu li[data-v="btc"]');
+  if (li && li.getAttribute("aria-selected") !== "true") li.click();
+  let n = 0;
+  const t = setInterval(() => {
+    const c = $("bt-qv"), main = $("bt-main");
+    if (c && c.offsetParent && main && !main.classList.contains("hidden")) { clearInterval(t); c.scrollIntoView({ behavior: "smooth", block: "start" }); }
+    else if (++n > 240) clearInterval(t);
+  }, 500);
+}
+
 export function paint() {
-  const box = $("bt-qv-list");
-  if (!box || !ui.session()) return;
+  if (!ui || !ui.session()) return;
   const list = records().filter((r) => r.net === NETNAME).reverse();
+  say("bt-qv-open-sub", summary(list));
+  const box = $("bt-qv-list");
+  if (!box) return;
   box.replaceChildren(...list.map(item));
   const show = formOpen || !list.length;
   $("bt-qv-form").classList.toggle("hidden", !show);
@@ -258,7 +298,10 @@ async function withdrawFlow(txid, k) {
 
 export function init(u, b) {
   ui = u; btc = b;
+  if ($("bt-qv-open")) $("bt-qv-open").addEventListener("click", () => { openVaultTab().catch(() => {}); });
   if (!$("bt-qv")) return;
+  window.addEventListener("hashchange", goVault);
+  setTimeout(goVault, 0);
   const level = $("bt-qv-level");
   if (!NET.mainnet) { const o = el("option", null, "Test level, minutes (test network only)"); o.value = "v4-test"; level.append(o); }
   $("bt-qv-go").addEventListener("click", act(prepareFlow));
