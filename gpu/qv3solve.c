@@ -198,6 +198,52 @@ static void *stagei(void *arg) {
   return NULL;
 }
 
+static U256 cdist(U256 a, U256 b) { U256 u = subq(a, b); if (cmp(&u, &HALFQ) > 0) u = sub(Q, u); return u; }
+static int predicate_range(U256 z0, U256 z1, const U256 *lo, const U256 *hi) {
+  U256 t = subq(z0, z1), d = addq(t, t);
+  int a = 0, b = ncand;
+  while (a < b) { int m = (a + b) >> 1; if (cmp(&cand[m], &d) <= 0) a = m + 1; else b = m; }
+  for (int k = 0; k < ncand; k++) {
+    U256 u = cdist(d, cand[(a - 1 - k + 2 * ncand) % ncand]);
+    if (cmp(&u, hi) >= 0) break;
+    if (cmp(&u, lo) >= 0) return 1;
+  }
+  for (int k = 0; k < ncand; k++) {
+    U256 u = cdist(d, cand[(a + k) % ncand]);
+    if (cmp(&u, hi) >= 0) break;
+    if (cmp(&u, lo) >= 0) return 1;
+  }
+  return 0;
+}
+
+static int H4; static U256 LO4[16], HI4[16]; static Ctx base4[17]; static uint64_t hit4;
+static void range_for(int b, U256 *lo, U256 *hi) {
+  memset(lo, 0, sizeof *lo); memset(hi, 0, sizeof *hi);
+  int lb = 8 * b - 9, hb = 8 * b - 1;
+  lo->v[lb / 64] = 1ULL << (lb % 64); hi->v[hb / 64] = 1ULL << (hb % 64);
+}
+static void *stage4(void *arg) {
+  (void)arg;
+  for (;;) {
+    uint64_t chunk = atomic_fetch_add(&nnext, 4096);
+    if (chunk >= ncount || atomic_load(&found)) break;
+    uint64_t end = chunk + 4096 > ncount ? ncount : chunk + 4096;
+    for (uint64_t k = chunk; k < end; k++) {
+      uint64_t n = nstart + k;
+      uint32_t lt = 500000000u + (uint32_t)n;
+      uint8_t tail[8] = {lt, lt >> 8, lt >> 16, lt >> 24, 1, 0, 0, 0};
+      U256 z[17]; int have = 0, ok = 1;
+      for (int l = 0; l < H4 && ok; l++) {
+        while (have <= l + 1) { uint8_t h[32]; Ctx c = base4[have]; update(&c, tail, 8); sha256d(&c, h); z[have] = modq(frombe(h)); have++; }
+        if (!predicate_range(z[l + 1], z[l], &LO4[l], &HI4[l])) ok = 0;
+      }
+      if (ok) { if (!atomic_exchange(&found, 1)) hit4 = n; break; }
+    }
+    atomic_fetch_add(&tries, end - chunk);
+  }
+  return NULL;
+}
+
 static void load_cands(char **line) {
   int n = atoi(field(line)); ncand = 2 * n; cand = malloc(sizeof(U256) * ncand);
   for (int i = 0; i < n; i++) { size_t l; uint8_t *b = unhex(field(line), &l); cand[2 * i] = frombe(b); cand[2 * i + 1] = sub(Q, cand[2 * i]); free(b); }
@@ -231,6 +277,15 @@ int main(int argc, char **argv) {
     for (int i = 0; i < nthreads; i++) pthread_create(&th[i], 0, stage0, 0);
     for (int i = 0; i < nthreads; i++) pthread_join(th[i], 0);
     if (found) printf("HIT0 %llu\n", (unsigned long long)hitNonce); else printf("NONE0\n");
+  } else if (!strcmp(kind, "V4")) {
+    H4 = atoi(field(&line));
+    for (int l = 0; l < H4; l++) range_for(atoi(field(&line)) - 28, &LO4[l], &HI4[l]);
+    load_cands(&line);
+    for (int k = 0; k <= H4; k++) { size_t l; uint8_t *p = unhex(field(&line), &l); init(&base4[k]); update(&base4[k], p, l); free(p); }
+    nstart = strtoull(field(&line), 0, 10); ncount = strtoull(field(&line), 0, 10);
+    for (int i = 0; i < nthreads; i++) pthread_create(&th[i], 0, stage4, 0);
+    for (int i = 0; i < nthreads; i++) pthread_join(th[i], 0);
+    if (found) printf("HIT4 %llu\n", (unsigned long long)hit4); else printf("NONE4\n");
   } else if (!strcmp(kind, "SI")) {
     int D = atoi(field(&line)); set_range(D - 28); load_cands(&line);
     size_t l; uint8_t *z = unhex(field(&line), &l); Z0 = modq(frombe(z));

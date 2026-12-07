@@ -136,6 +136,10 @@ export function legacySighash(tx, index, scriptCode, hashType) {
 }
 
 export function segwitSighash(tx, index, scriptCode, amount, hashType) {
+  return sha256(sha256(segwitPreimage(tx, index, scriptCode, amount, hashType)));
+}
+
+export function segwitPreimage(tx, index, scriptCode, amount, hashType) {
   const base = hashType & 0x1f, anyone = (hashType & SIGHASH_ANYONECANPAY) !== 0;
   const zero = new Uint8Array(32);
   const dsha = (b) => sha256(sha256(b));
@@ -146,7 +150,7 @@ export function segwitSighash(tx, index, scriptCode, amount, hashType) {
   if (base !== SIGHASH_SINGLE && base !== SIGHASH_NONE) hashOutputs = dsha(concat(...tx.outs.map(outBytes)));
   else if (base === SIGHASH_SINGLE && index < tx.outs.length) hashOutputs = dsha(outBytes(tx.outs[index]));
   const i = tx.ins[index];
-  return dsha(concat(u32(tx.version >>> 0), hashPrevouts, hashSequence, i.txid, u32(i.vout >>> 0), varint(scriptCode.length), scriptCode, u64(amount), u32(i.sequence >>> 0), hashOutputs, u32(tx.locktime >>> 0), u32(hashType >>> 0)));
+  return concat(u32(tx.version >>> 0), hashPrevouts, hashSequence, i.txid, u32(i.vout >>> 0), varint(scriptCode.length), scriptCode, u64(amount), u32(i.sequence >>> 0), hashOutputs, u32(tx.locktime >>> 0), u32(hashType >>> 0));
 }
 
 export function serializeWitness(tx) {

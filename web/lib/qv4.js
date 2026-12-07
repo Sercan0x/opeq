@@ -1,6 +1,6 @@
 import { sha256 } from "./sha256.js";
 import { ripemd160 } from "./bitcoin.js";
-import { segwitSighash, serializeLegacy } from "./legacy.js";
+import { segwitSighash, segwitPreimage, serializeLegacy } from "./legacy.js";
 import { N, G, inv, twoMul, affine, bytes32, big, compress } from "./ecverify.js";
 import { pushOf, numEncode } from "./script.js";
 import { R, RPOINT, der, tLength } from "./qv3.js";
@@ -221,3 +221,22 @@ export function witness(b, sol) {
 }
 
 export const p2wsh = (b) => Uint8Array.from([0, 32, ...sha256(b.script)]);
+
+export function jobV4(b, tpl, amount, seqIndex, nstart, ncount) {
+  const cx = contexts(b), tx = withNonce(tpl, seqIndex * 536870912);
+  const prefixes = cx.map((code) => {
+    const full = segwitPreimage(tx, 0, code, amount, 1);
+    return hex(full.subarray(0, full.length - 8));
+  });
+  const scal = b.scalars.map((s) => hex(bytes32(s))).join(" ");
+  return `V4 ${b.params.D.length} ${b.params.D.join(" ")} ${b.scalars.length} ${scal} ${prefixes.join(" ")} ${nstart} ${ncount}`;
+}
+
+export function fromNonce(b, tpl, amount, nonce) {
+  const { params } = b, h = params.D.length;
+  const tx = withNonce(tpl, nonce), z = digests(b, tx, amount);
+  const cand = [];
+  for (let l = 0; l < h; l++) { cand[l] = hits(b.scalars, z[l + 1], z[l], params.D[l]); if (!cand[l].length) return null; }
+  const a = assign(params, cand, params.N);
+  return a ? { nonce, tx, z, ...a } : null;
+}
