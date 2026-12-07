@@ -65,25 +65,28 @@ function layout(params) {
 function program(asm, params, pool, pub, concrete) {
   const h = params.D.length;
   pool.forEach((c, j) => asm.data(c, `C${j}`));
-  const takeFromPool = (v, tag) => {
-    const label = concrete ? concrete.labelAt(asm, v) : asm.st.findLast((x) => /^C\d+$/.test(x));
-    asm.st.splice(asm.st.lastIndexOf(label), 1); asm.st.push(tag || label);
-    return label;
-  };
+  const take = (label, tag) => { asm.st.splice(asm.st.lastIndexOf(label), 1); asm.st.push(tag); };
+  const selLabel = (l) => (concrete ? `C${concrete.sel[l]}` : asm.st.findLast((x) => /^C\d+$/.test(x)));
   for (let l = 0; l < h; l++) {
     if (l < params.pins) {
-      if (concrete) concrete.idx[`I${l}`] = concrete.depthOf(asm, `C${concrete.sel[l]}`) + 1;
+      const sl = selLabel(l), v = asm.depth(sl);
+      if (concrete) concrete.idx[`I${l}`] = v;
       asm.pick(`I${l}`, "#");
-      asm.op(OPS.ROLL, 1); takeFromPool(null, `sel${l}`);
+      asm.op(OPS.ROLL, 1); take(sl, `sel${l}`);
       asm.pick(`S${l}`); asm.op(OPS.HASH160, 1, ["#"]); asm.op(OPS.EQUALVERIFY, 2);
       asm.roll(`I${l}`);
       if (l > 0) { asm.num(l); asm.op(OPS.ADD, 2, ["#"]); }
-      asm.op(OPS.ROLL, 1); if (concrete) concrete.checkPin(asm, l); takeFromPool(null, `pin${l}`);
+      asm.op(OPS.ROLL, 1);
+      const nb = asm.st[asm.st.length - 1 - (v + l)];
+      if (!/^C\d+$/.test(nb || "")) throw new Error(`pin ${l} would reach outside the pool`);
+      if (concrete) concrete.pin[l] = Number(nb.slice(1));
+      take(nb, `pin${l}`);
       asm.roll(`G${l}`); asm.op(OPS.RIPEMD160, 1, ["#"]); asm.op(OPS.EQUALVERIFY, 2);
     } else {
-      if (concrete) concrete.idx[`I${l}`] = concrete.depthOf(asm, `C${concrete.sel[l]}`) - 0;
+      const sl = selLabel(l), v = asm.depth(sl);
+      if (concrete) concrete.idx[`I${l}`] = v;
       asm.roll(`I${l}`);
-      asm.op(OPS.ROLL, 1); takeFromPool(null, `sel${l}`);
+      asm.op(OPS.ROLL, 1); take(sl, `sel${l}`);
       asm.pick(`S${l}`); asm.op(OPS.HASH160, 1, ["#"]); asm.op(OPS.EQUALVERIFY, 2);
     }
   }
@@ -120,3 +123,101 @@ export function build(seed, params) {
   if (script.length > 3600 || asm.ops > 201) throw new Error(`witness script breaks the limits: ${script.length} bytes, ${asm.ops} ops`);
   return { params, script, ops: asm.ops, marks: asm.marks, witnessLabels: W, pool, scalars, openings, priv, pub };
 }
+
+export function contexts(b) {
+  return [b.script, ...b.marks.map((m) => b.script.subarray(m))];
+}
+
+export const withNonce = (tx, nonce) => ({ ...tx, locktime: 500000000 + (nonce % 536870912), ins: tx.ins.map((x, k) => (k === 0 ? { ...x, sequence: (0x80000000 + Math.floor(nonce / 536870912)) >>> 0 } : x)) });
+
+export function digests(b, tx, amount, cx = contexts(b)) {
+  return cx.map((code) => md(big(segwitSighash(tx, 0, code, amount, 1))));
+}
+
+function hits(scalars, z0, z1, D) {
+  const d = md(2n * (z0 - z1)), out = [];
+  scalars.forEach((s, j) => {
+    for (const e of [-1n, 1n]) {
+      const tt = md(d + e * s), t = tt > N / 2n ? N - tt : tt;
+      if (t !== 0n && 28 + tLength(t) === D) { out.push({ j, s, e, t }); break; }
+    }
+  });
+  return out;
+}
+
+function assign(params, cand, poolSize) {
+  const h = params.D.length;
+  const remaining = Array.from({ length: poolSize }, (_, j) => j);
+  const sel = [], pin = [];
+  const go = (l) => {
+    if (l === h) return true;
+    for (const c of cand[l]) {
+      const at = remaining.indexOf(c.j);
+      if (at < 0) continue;
+      let nbAt = -1;
+      if (l < params.pins) { nbAt = at - (l + 1); if (nbAt < 0) continue; }
+      const nb = nbAt >= 0 ? remaining[nbAt] : -1;
+      const saved = remaining.slice();
+      remaining.splice(at, 1);
+      if (nb >= 0) remaining.splice(remaining.indexOf(nb), 1);
+      sel[l] = c; pin[l] = nb;
+      if (go(l + 1)) return true;
+      remaining.splice(0, remaining.length, ...saved);
+    }
+    return false;
+  };
+  return go(0) ? { sel: sel.slice(), pin: pin.slice() } : null;
+}
+
+export function solve(b, tpl, amount, { maxNonces = 1e6, startNonce = 0 } = {}) {
+  const cx = contexts(b), { params } = b, h = params.D.length;
+  for (let n = startNonce; n < startNonce + maxNonces; n++) {
+    const tx = withNonce(tpl, n);
+    const z = digests(b, tx, amount, cx);
+    const cand = [];
+    let ok = true;
+    for (let l = 0; l < h && ok; l++) { cand[l] = hits(b.scalars, z[l + 1], z[l], params.D[l]); if (!cand[l].length) ok = false; }
+    if (!ok) continue;
+    const a = assign(params, cand, params.N);
+    if (a) return { nonce: n, tx, z, ...a };
+  }
+  return null;
+}
+
+function keysFor(s, e, z1, z0) {
+  const ri = inv(R, N);
+  const A = affine(twoMul(md(e * s * ri), RPOINT, md(-z1 * ri), G));
+  const B = affine(twoMul(md(-e * s * ri), RPOINT, md(-z0 * ri), G));
+  if (!A || !B) throw new Error("degenerate keys");
+  return { A: compress(A), B: compress(B) };
+}
+
+function cosign(z, priv) {
+  const k = md(big(sha256(enc.encode("OPEQ Quantum v4 cosig nonce"), bytes32(priv), bytes32(z))));
+  const Rk = affine(twoMul(k, G, 0n, G));
+  const r = md(Rk[0]);
+  let s = md(inv(k, N) * (z + r * priv));
+  if (s > N / 2n) s = N - s;
+  return der(r, s);
+}
+
+export function witness(b, sol) {
+  const { params } = b, h = params.D.length, vals = {};
+  for (let l = 0; l < h; l++) {
+    const c = sol.sel[l];
+    const ks = keysFor(c.s, c.e, sol.z[l], sol.z[l + 1]);
+    vals[`S${l}`] = b.openings[c.j]; vals[`T${l}`] = der(R, c.t); vals[`A${l}`] = ks.A; vals[`B${l}`] = ks.B;
+    if (l < params.pins) vals[`G${l}`] = sha256(b.openings[sol.pin[l]]);
+  }
+  const concrete = { sel: sol.sel.map((c) => c.j), idx: {}, pin: [] };
+  const asm = new Asm(b.witnessLabels);
+  program(asm, params, b.pool, b.pub, concrete);
+  if (hex(asm.script()) !== hex(b.script)) throw new Error("concrete run produced a different script");
+  concrete.pin.forEach((k, l) => { if (k !== sol.pin[l]) throw new Error(`pin ${l} lands on ${k}, the solver expected ${sol.pin[l]}`); });
+  for (const [k, v] of Object.entries(concrete.idx)) vals[k] = numEncode(BigInt(v));
+  vals.cosig = cosign(sol.z[h], b.priv);
+  const items = b.witnessLabels.map((l) => { const v = vals[l]; if (v === undefined) throw new Error(`no value for ${l}`); return v; });
+  return { ...sol.tx, ins: sol.tx.ins.map((x, k) => (k === 0 ? { ...x, witness: [...items, b.script] } : x)) };
+}
+
+export const p2wsh = (b) => Uint8Array.from([0, 32, ...sha256(b.script)]);
