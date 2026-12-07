@@ -2,6 +2,7 @@ import * as QVa from "./lib/qvault.js";
 import { V4Gpu } from "./lib/qv4gpu.js";
 import * as Q4 from "./lib/qv4.js";
 import * as L from "./lib/legacy.js";
+import { txid as txidOf } from "./lib/quantum.js";
 import { NET } from "./net.js";
 
 const $ = (id) => document.getElementById(id);
@@ -57,6 +58,13 @@ export function paint() {
       row.append(b);
     } else if (rec.status === "funded") {
       rec.steps.forEach((s) => {
+        const sentId = (rec.sent && rec.sent[s.k]) || (rec.withdrawn && rec.withdrawn[s.k] && rec.solved[s.k] ? txidOf(L.parseTx(L.unhex(rec.solved[s.k]))) : null);
+        if (sentId) {
+          const a = el("a", "btn btn-quiet btn-sm", `Withdrawal ${s.k + 1} on mempool.space`);
+          a.href = `${EXPLORER}/tx/${sentId}`; a.target = "_blank"; a.rel = "noopener noreferrer";
+          row.append(a);
+          return;
+        }
         const done = rec.withdrawn && rec.withdrawn[s.k];
         const b = el("button", done ? "btn btn-quiet btn-sm" : "btn btn-sm", done ? `Withdrawal ${s.k + 1} sent` : `Withdraw ${btc.fmt(BigInt(s.slice))} BTC`);
         b.type = "button"; b.disabled = !!done;
@@ -190,6 +198,7 @@ async function withdrawFlow(txid, k) {
   const id = await wallet.api.broadcast(w.hex);
   if (id !== w.txid) throw new Error("the network service reported a different transaction id");
   rec.withdrawn = { ...(rec.withdrawn || {}), [k]: Date.now() };
+  rec.sent = { ...(rec.sent || {}), [k]: id };
   saveRec(rec);
   ui.log(`bitcoin quantum vault withdrawal ${k + 1} sent: ${id}`, "ok");
   $("bt-ok").textContent = "withdrawal sent";
