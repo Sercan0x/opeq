@@ -10,7 +10,11 @@ const NETNAME = NET.mainnet ? "main" : "signet";
 const EXPLORER = NET.mainnet ? "https://mempool.space" : "https://mempool.space/signet";
 const EXPECTED = { "v4-88": 2 ** 42.6, "v4-96": 2 ** 50.6, "v4-test": 2 ** 22, "v4-unit": 2 ** 14 };
 const LABEL = { "v4-88": "88-bit", "v4-96": "96-bit", "v4-test": "test level", "v4-unit": "unit test" };
-let ui = null, btc = null, gpu = null, running = null, stop = false;
+const SHORT = { "v4-88": "standard, 88-bit", "v4-96": "strong, 96-bit", "v4-test": "test level", "v4-unit": "unit test" };
+const RATE_KEY = "opeq:qv-rate";
+const DEFAULT_RATE = 9e7;
+let ui = null, btc = null, gpu = null, running = null, stop = false, formOpen = false;
+const live = { gpu: "", text: "", pct: 0 };
 
 const readJson = (k, f) => { try { const v = JSON.parse(localStorage.getItem(k) || "null"); return v === null ? f : v; } catch { return f; } };
 const writeJson = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
@@ -21,63 +25,96 @@ const saveRec = (rec) => { const list = records(); const i = list.findIndex((r) 
 const nextIndex = () => records().reduce((n, r) => Math.max(n, r.firstIndex + r.steps.length), 0);
 export const reserved = () => QVa.reservedOutpoints(records());
 
-const dur = (sec) => (sec < 120 ? `${Math.round(sec)} seconds` : sec < 7200 ? `${Math.round(sec / 60)} minutes` : sec < 172800 ? `${(sec / 3600).toFixed(1)} hours` : `${(sec / 86400).toFixed(1)} days`);
+const dur = (sec) => (sec < 2 ? "a moment" : sec < 120 ? `${Math.round(sec)} seconds` : sec < 7200 ? `${Math.round(sec / 60)} minutes` : sec < 172800 ? `${(sec / 3600).toFixed(1)} hours` : `${Math.round(sec / 86400)} days`);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+const short = (a) => (a.length > 16 ? `${a.slice(0, 8)}...${a.slice(-6)}` : a);
+const tagFor = () => (NET.mainnet ? "Bitcoin mainnet, real funds" : "Bitcoin signet, test funds");
+const measured = () => { const r = Number(localStorage.getItem(RATE_KEY)); return r > 0 ? r : 0; };
+const rateOf = () => measured() || DEFAULT_RATE;
+const sentOf = (rec, k) => (rec.sent && rec.sent[k]) || (rec.withdrawn && rec.withdrawn[k] && rec.solved[k] ? txidOf(L.parseTx(L.unhex(rec.solved[k]))) : null);
+const say = (id, text) => { const e = $(id); if (e) e.textContent = text; };
+const link = (cls, text, href) => { const a = el("a", cls, text); a.href = href; a.target = "_blank"; a.rel = "noopener noreferrer"; return a; };
+const button = (cls, text, fn) => { const b = el("button", cls, text); b.type = "button"; b.addEventListener("click", fn); return b; };
+const act = (fn) => () => ui.guard("bt-qv-err", "bt-qv-ok", fn);
 
-function statusText(rec) {
-  const total = BigInt(rec.steps.reduce((n, s) => n + BigInt(s.amount), 0n));
-  const solved = Object.keys(rec.solved).length;
-  const head = `${btc.fmt(total)} BTC in ${rec.steps.length} withdrawal${rec.steps.length > 1 ? "s" : ""}, ${LABEL[rec.kind]}`;
-  if (rec.status === "solving") return `${head}. Solving ${solved}/${rec.steps.length}; the funding coins are held for this vault.`;
-  if (rec.status === "sealed") return `${head}. Every withdrawal is solved and sealed under your words. Fund the vault to lock the coins.`;
-  if (rec.status === "funded") return `${head}. Funded. Each withdrawal below is ready and needs no computation.`;
-  return head;
+function solveTime(kind, parts) {
+  const sec = (EXPECTED[kind] * parts) / rateOf();
+  return `${dur(sec)} ${measured() ? "on this computer" : "on a typical laptop graphics card"}`;
+}
+
+function estimate() {
+  const e = $("bt-qv-est");
+  if (!e) return;
+  const kind = $("bt-qv-level").value, parts = Number($("bt-qv-n").value);
+  e.textContent = `Solving takes about ${solveTime(kind, parts)}, on average. Keep this tab open while it runs; you can pause and resume.`;
+}
+
+function stepper(stage) {
+  const ol = el("ol", "qv-steps");
+  ["Set up", "Solve", "Lock", "Take out"].forEach((t, i) => ol.append(el("li", i < stage ? "done" : i === stage ? "now" : "", t)));
+  return ol;
+}
+
+function item(rec) {
+  const n = rec.steps.length;
+  const total = rec.steps.reduce((a, s) => a + BigInt(s.amount), 0n);
+  const out = rec.steps.filter((s) => sentOf(rec, s.k)).length;
+  const stage = rec.status === "solving" ? 1 : rec.status === "sealed" ? 2 : out === n ? 4 : 3;
+  const card = el("section", "qv-item");
+  const head = el("div", "qv-head");
+  head.append(el("strong", "qv-amt", `${btc.fmt(total)} BTC`), el("span", "qv-sub", `in ${n} part${n > 1 ? "s" : ""}`), el("span", "qv-tag", SHORT[rec.kind]));
+  card.append(head, stepper(stage));
+  const row = el("div", "row qv-row");
+  if (rec.status === "solving") {
+    const done = Object.keys(rec.solved).length;
+    if (running === rec.txid) {
+      card.append(el("p", "hint", live.gpu));
+      const bar = el("div", "progress"), fill = el("div");
+      fill.id = "bt-qv-bar"; fill.style.width = `${live.pct}%`;
+      bar.append(fill);
+      const st = el("p", "qv-status", live.text); st.id = "bt-qv-status";
+      card.append(bar, st);
+      const pause = button("btn btn-sm", stop ? "Pausing..." : "Pause", () => { stop = true; pause.textContent = "Pausing..."; pause.disabled = true; });
+      pause.disabled = stop;
+      row.append(pause);
+    } else {
+      const started = done || (rec.progress && Object.keys(rec.progress).length);
+      card.append(el("p", "qv-status", started ? `Paused with ${done} of ${n} part${n > 1 ? "s" : ""} solved. It continues where it stopped.` : `Ready to solve, about ${solveTime(rec.kind, n - done)}.`));
+      row.append(button("btn btn-solid btn-sm", started ? "Resume solving" : "Start solving", act(() => solveLoop(rec.txid))));
+      row.append(button("btn btn-quiet btn-sm", "Cancel", act(() => cancelFlow(rec.txid))));
+    }
+  } else if (rec.status === "sealed") {
+    card.append(el("p", "qv-status", `All ${n} part${n > 1 ? "s are" : " is"} solved, checked and sealed under your words. Nothing has moved yet; lock the coins to finish.`));
+    row.append(button("btn btn-solid btn-sm", "Lock coins", act(() => fundFlow(rec.txid))));
+    row.append(button("btn btn-quiet btn-sm", "Cancel", act(() => cancelFlow(rec.txid))));
+  } else if (rec.status === "funded") {
+    card.append(el("p", "qv-status", out === n ? "Every part has been taken out." : "Locked. Each part comes out with one click, with nothing to compute."));
+    const parts = el("div", "qv-parts");
+    rec.steps.forEach((s) => {
+      const r = el("div", "qv-part");
+      r.append(el("span", "qv-k", `Part ${s.k + 1}`), el("span", "qv-v", `${btc.fmt(BigInt(s.slice))} BTC`), el("span", "qv-to", `to ${short(s.hot)}`));
+      const id = sentOf(rec, s.k);
+      if (id) r.append(link("qv-sent", "Sent, view", `${EXPLORER}/tx/${id}`));
+      else r.append(button("btn btn-sm", "Take out", act(() => withdrawFlow(rec.txid, s.k))));
+      parts.append(r);
+    });
+    card.append(parts);
+    row.append(link("qv-link", "Locking transaction on mempool.space", `${EXPLORER}/tx/${rec.txid}`));
+  }
+  card.append(row);
+  return card;
 }
 
 export function paint() {
   const box = $("bt-qv-list");
   if (!box || !ui.session()) return;
-  box.replaceChildren();
-  for (const rec of records().filter((r) => r.net === NETNAME)) {
-    const card = el("div", "qv-item");
-    card.append(el("p", "hint", statusText(rec)));
-    const row = el("div", "row");
-    if (rec.status === "solving") {
-      const b = el("button", "btn btn-sm", running === rec.txid ? "Pause" : "Solve on this computer");
-      b.type = "button";
-      b.addEventListener("click", () => (running === rec.txid ? (stop = true) : ui.guard("bt-err", "bt-ok", () => solveLoop(rec.txid))));
-      row.append(b);
-      const c = el("button", "btn btn-quiet btn-sm", "Cancel");
-      c.type = "button";
-      c.addEventListener("click", () => ui.guard("bt-err", "bt-ok", () => cancelFlow(rec.txid)));
-      row.append(c);
-    } else if (rec.status === "sealed") {
-      const b = el("button", "btn btn-solid btn-sm", "Fund vault");
-      b.type = "button";
-      b.addEventListener("click", () => ui.guard("bt-err", "bt-ok", () => fundFlow(rec.txid)));
-      row.append(b);
-    } else if (rec.status === "funded") {
-      rec.steps.forEach((s) => {
-        const sentId = (rec.sent && rec.sent[s.k]) || (rec.withdrawn && rec.withdrawn[s.k] && rec.solved[s.k] ? txidOf(L.parseTx(L.unhex(rec.solved[s.k]))) : null);
-        if (sentId) {
-          const a = el("a", "btn btn-quiet btn-sm", `Withdrawal ${s.k + 1} on mempool.space`);
-          a.href = `${EXPLORER}/tx/${sentId}`; a.target = "_blank"; a.rel = "noopener noreferrer";
-          row.append(a);
-          return;
-        }
-        const done = rec.withdrawn && rec.withdrawn[s.k];
-        const b = el("button", done ? "btn btn-quiet btn-sm" : "btn btn-sm", done ? `Withdrawal ${s.k + 1} sent` : `Withdraw ${btc.fmt(BigInt(s.slice))} BTC`);
-        b.type = "button"; b.disabled = !!done;
-        if (!done) b.addEventListener("click", () => ui.guard("bt-err", "bt-ok", () => withdrawFlow(rec.txid, s.k)));
-        row.append(b);
-      });
-      const a = el("a", "btn btn-quiet btn-sm", "Funding on mempool.space");
-      a.href = `${EXPLORER}/tx/${rec.txid}`; a.target = "_blank"; a.rel = "noopener noreferrer";
-      row.append(a);
-    }
-    card.append(row);
-    box.append(card);
-  }
+  const list = records().filter((r) => r.net === NETNAME).reverse();
+  box.replaceChildren(...list.map(item));
+  const show = formOpen || !list.length;
+  $("bt-qv-form").classList.toggle("hidden", !show);
+  $("bt-qv-new").classList.toggle("hidden", show);
+  $("bt-qv-close").classList.toggle("hidden", !list.length);
+  estimate();
 }
 
 async function prepareFlow() {
@@ -90,16 +127,24 @@ async function prepareFlow() {
   const s = ui.session();
   wallet.reserved = reserved();
   const rec = await QVa.prepare(wallet, { master: s.master, firstIndex: nextIndex(), kind, amount, tranches, feeRate, withdrawFeeRate });
-  const rows = [["Into the vault", `${btc.fmt(amount)} BTC`], ["Withdrawals", `${tranches}, each to a fresh address of this wallet`], ["Funding fee", `${btc.fmt(BigInt(rec.fee))} BTC (${feeRate} sat/vB)`], ["Fee inside each withdrawal", `${btc.fmt(BigInt(rec.steps[0].fee))} BTC (${withdrawFeeRate} sat/vB)`], ["Security", LABEL[kind]]];
-  const notes = [
-    { text: "Your bitcoin is locked behind hash puzzles instead of a key. Every withdrawal is solved on this computer's graphics card before any coin moves, then sealed under your words. Withdrawing later is instant." },
-    { text: `Solving takes about ${dur(EXPECTED[kind] / 7e8)} on a laptop graphics card, longer on weaker ones. Keep this tab open; you can pause and resume. The coins listed above are held for the vault until it is funded.` },
-    { text: "Amounts and destinations are fixed now. If a withdrawal's fee is too low later, add a child transaction from its destination address.", warn: true },
+  const rows = [
+    ["Into the vault", `${btc.fmt(amount)} BTC`],
+    ["Parts", `${tranches}, each comes back to a fresh address of this wallet`],
+    ["Lock fee", `${btc.fmt(BigInt(rec.fee))} BTC (${feeRate} sat/vB)`],
+    ["Fee inside each part", `${btc.fmt(BigInt(rec.steps[0].fee))} BTC (${withdrawFeeRate} sat/vB)`],
+    ["Security", SHORT[kind]],
+    ["Solving", `about ${solveTime(kind, tranches)}`],
   ];
-  if (!(await ui.ask({ tag: NET.mainnet ? "Bitcoin mainnet, real funds" : "Bitcoin signet, test funds", title: "Prepare a quantum vault", rows, notes }, "Prepare"))) return;
+  const notes = [
+    { text: "Your bitcoin will be locked behind hash puzzles instead of a key. This computer solves the way out of every part first, then seals it under your words. Taking a part out later is instant." },
+    { text: "Nothing moves until you press Lock coins at the end. Until then the coins are only held aside, and you can cancel." },
+    { text: "Amounts and destinations are fixed now. If a part's fee is too low later, add a child transaction from its destination address.", warn: true },
+  ];
+  if (!(await ui.ask({ tag: tagFor(), title: "Set up a quantum vault", rows, notes }, "Set up"))) return;
   saveRec(rec);
   wallet.reserved = reserved();
-  ui.log(`bitcoin quantum vault prepared: ${tranches} withdrawals, funding ${rec.txid} (not sent yet)`, "ok");
+  formOpen = false;
+  ui.log(`bitcoin quantum vault set up: ${tranches} parts, locking transaction ${rec.txid} (not sent yet)`, "ok");
   paint();
   await solveLoop(rec.txid);
 }
@@ -112,50 +157,56 @@ async function solveLoop(txid) {
   if (!gpu) gpu = await V4Gpu.create();
   const info = gpu.adapter.info || {};
   const name = `${info.vendor || ""} ${info.architecture || info.description || ""}`.trim() || "this graphics card";
-  $("bt-qv-gpu").textContent = /intel/i.test(info.vendor || "") ? `Using ${name}. If this computer also has an NVIDIA or AMD card, set this browser to "High performance" in Windows Settings, System, Display, Graphics, then restart the browser; it is many times faster.` : `Using ${name}.`;
+  live.gpu = /intel/i.test(info.vendor || "") ? `Using ${name}. If this computer also has an NVIDIA or AMD card, set this browser to "High performance" in Windows Settings, System, Display, Graphics, then restart the browser; it is many times faster.` : `Using ${name}.`;
+  live.text = "Starting..."; live.pct = 0;
   running = txid; stop = false;
-  $("bt-qv-run").classList.remove("hidden");
   paint();
+  const n = rec.steps.length, exp = EXPECTED[rec.kind];
   try {
     for (const step of rec.steps) {
       if (rec.solved[step.k]) continue;
       const b = QVa.vaultFor(s.master, rec.firstIndex + step.k, rec.kind);
       gpu.load(b, QVa.template(rec, step.k), BigInt(step.amount));
       const start = (rec.progress && rec.progress[step.k]) || 0;
+      const before = Object.keys(rec.solved).length;
       let last = Date.now();
       const sol = await gpu.solve({
         startNonce: start,
         shouldStop: () => stop,
         onProgress: (p) => {
-          const left = Math.max(0, EXPECTED[rec.kind] - (start + p.tried)) / p.rate;
-          $("bt-qv-bar").style.width = `${Math.min(99, ((start + p.tried) / EXPECTED[rec.kind]) * 100).toFixed(1)}%`;
-          $("bt-qv-status").textContent = `Withdrawal ${step.k + 1} of ${rec.steps.length}: ${(p.rate / 1e6).toFixed(0)} M tries per second, about ${dur(left)} left on average (it can be shorter or longer).`;
-          if (Date.now() - last > 15000) { last = Date.now(); rec.progress = { ...(rec.progress || {}), [step.k]: start + p.tried }; saveRec(rec); }
+          const tried = start + p.tried;
+          const after = n - before - 1;
+          const left = (Math.max(0, exp - tried) + exp * after) / p.rate;
+          live.pct = Math.min(99, ((before + Math.min(0.95, tried / exp)) / n) * 100);
+          live.text = `Solving part ${step.k + 1} of ${n}, ${(p.rate / 1e6).toFixed(0)} M tries per second. ${tried < exp ? `About ${dur(left)} left on average; luck can make it shorter or longer.` : "Taking longer than average for this part, which is normal; it keeps going."}`;
+          const bar = $("bt-qv-bar"); if (bar) bar.style.width = `${live.pct.toFixed(1)}%`;
+          say("bt-qv-status", live.text);
+          if (p.tried > 2e8) localStorage.setItem(RATE_KEY, String(Math.round(p.rate)));
+          if (Date.now() - last > 15000) { last = Date.now(); rec.progress = { ...(rec.progress || {}), [step.k]: tried }; saveRec(rec); }
         },
       });
-      if (!sol) { $("bt-qv-status").textContent = "Paused. Resume any time; the search continues where it stopped."; return; }
+      if (!sol) return;
       const tx = Q4.witness(b, sol);
       QVa.check(rec, s.master, step.k, tx);
       rec = records().find((r) => r.txid === txid);
       rec.solved[step.k] = QVa.hexOf(tx);
       saveRec(rec);
-      ui.log(`bitcoin quantum vault: withdrawal ${step.k + 1} solved and checked against Bitcoin's rules`, "ok");
-      paint();
+      ui.log(`bitcoin quantum vault: part ${step.k + 1} solved and checked against Bitcoin's rules`, "ok");
     }
     rec.kit = await QVa.seal(rec, s.master);
     rec.status = "sealed";
     saveRec(rec);
-    $("bt-ok").textContent = "every withdrawal is solved, checked and sealed; you can fund the vault";
+    say("bt-qv-ok", "Every part is solved, checked and sealed. Lock the coins to finish.");
   } finally {
     running = null;
-    $("bt-qv-run").classList.add("hidden");
+    stop = false;
     paint();
   }
 }
 
 async function cancelFlow(txid) {
   if (running === txid) throw new Error("pause solving first");
-  if (!(await ui.ask({ tag: NET.mainnet ? "Bitcoin mainnet" : "Bitcoin signet", title: "Cancel this vault", rows: [["Funding", txid, true]], notes: [{ text: "Nothing was sent. The held coins go back to your balance and the solved work is discarded." }] }, "Cancel vault"))) return;
+  if (!(await ui.ask({ tag: tagFor(), title: "Cancel this vault", rows: [], notes: [{ text: "Nothing was sent. The coins held aside go back to your balance and the solved work is discarded." }] }, "Cancel vault"))) return;
   saveAll(records().filter((r) => r.txid !== txid));
   const wallet = await btc.ready();
   wallet.reserved = reserved();
@@ -173,15 +224,15 @@ async function fundFlow(txid) {
   const wallet = await btc.ready();
   wallet.reserved = new Set([...reserved()].filter((o) => !rec.inputs.some((i) => `${i.txid}:${i.vout}` === o)));
   const plan = await QVa.fundingPlan(wallet, rec);
-  if (!(await ui.ask({ tag: NET.mainnet ? "Bitcoin mainnet, real funds" : "Bitcoin signet, test funds", title: `Fund the vault with ${btc.fmt(plan.send)} BTC`, rows: [["Funding fee", `${btc.fmt(plan.fee)} BTC`], ["Withdrawals ready", String(rec.steps.length)]], notes: [{ text: "This sends a normal transaction. After it confirms, your bitcoin can only leave through the solved withdrawals." }] }, "Fund"))) { wallet.reserved = reserved(); return; }
+  if (!(await ui.ask({ tag: tagFor(), title: `Lock ${btc.fmt(plan.send)} BTC in the vault`, rows: [["Lock fee", `${btc.fmt(plan.fee)} BTC`], ["Parts ready", String(rec.steps.length)]], notes: [{ text: "This sends a normal transaction. After it, your bitcoin can only leave through the solved parts." }] }, "Lock coins"))) { wallet.reserved = reserved(); return; }
   const tx = wallet.sign(plan);
   if (tx.txid !== rec.txid) throw new Error("the signed funding differs from the solved one; nothing was sent");
   await wallet.broadcast(tx, { private: false });
   rec.status = "funded"; rec.fundedAt = Date.now(); rec.withdrawn = {};
   saveRec(rec);
   wallet.reserved = reserved();
-  ui.log(`bitcoin quantum vault funded: ${tx.txid}`, "ok");
-  $("bt-ok").textContent = "vault funded";
+  ui.log(`bitcoin quantum vault locked: ${tx.txid}`, "ok");
+  say("bt-qv-ok", "Coins locked in the vault.");
   paint();
   await btc.refresh();
 }
@@ -193,15 +244,15 @@ async function withdrawFlow(txid, k) {
   const back = await QVa.open(rec.kit, s.master);
   const w = back.withdrawals[k];
   const st = rec.steps[k];
-  if (!(await ui.ask({ tag: NET.mainnet ? "Bitcoin mainnet, real funds" : "Bitcoin signet, test funds", title: `Withdraw ${btc.fmt(BigInt(st.slice))} BTC`, rows: [["To your address", st.hot, true], ["Fee already inside", `${btc.fmt(BigInt(st.fee))} BTC`]], notes: [{ text: "This withdrawal was solved and sealed at setup, so nothing is computed now." }] }, "Withdraw"))) return;
+  if (!(await ui.ask({ tag: tagFor(), title: `Take out part ${k + 1}, ${btc.fmt(BigInt(st.slice))} BTC`, rows: [["To your address", st.hot, true], ["Fee already inside", `${btc.fmt(BigInt(st.fee))} BTC`]], notes: [{ text: "This part was solved and sealed at setup, so nothing is computed now." }] }, "Take out"))) return;
   const wallet = await btc.ready();
   const id = await wallet.api.broadcast(w.hex);
   if (id !== w.txid) throw new Error("the network service reported a different transaction id");
   rec.withdrawn = { ...(rec.withdrawn || {}), [k]: Date.now() };
   rec.sent = { ...(rec.sent || {}), [k]: id };
   saveRec(rec);
-  ui.log(`bitcoin quantum vault withdrawal ${k + 1} sent: ${id}`, "ok");
-  $("bt-ok").textContent = "withdrawal sent";
+  ui.log(`bitcoin quantum vault part ${k + 1} taken out: ${id}`, "ok");
+  say("bt-qv-ok", `Part ${k + 1} sent.`);
   paint();
 }
 
@@ -209,8 +260,10 @@ export function init(u, b) {
   ui = u; btc = b;
   if (!$("bt-qv")) return;
   const level = $("bt-qv-level");
-  if (!NET.mainnet) { const o = el("option", null, "test level, minutes (test network only)"); o.value = "v4-test"; level.append(o); }
-  $("bt-qv-go").addEventListener("click", () => ui.guard("bt-err", "bt-ok", prepareFlow));
-  $("bt-qv-stop").addEventListener("click", () => { stop = true; });
+  if (!NET.mainnet) { const o = el("option", null, "Test level, minutes (test network only)"); o.value = "v4-test"; level.append(o); }
+  $("bt-qv-go").addEventListener("click", act(prepareFlow));
+  $("bt-qv-new").addEventListener("click", () => { formOpen = true; paint(); $("bt-qv-amt").focus(); });
+  $("bt-qv-close").addEventListener("click", () => { formOpen = false; paint(); });
+  for (const id of ["bt-qv-n", "bt-qv-level"]) $(id).addEventListener("change", estimate);
   window.addEventListener("storage", (e) => { if (e.key && e.key.startsWith("opeq:btc-qvaults:")) paint(); });
 }
