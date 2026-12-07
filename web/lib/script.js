@@ -1,7 +1,7 @@
 import { sha256 } from "./sha256.js";
 import { sha1 } from "./sha1.js";
 import { ripemd160 } from "./bitcoin.js";
-import { legacySighash, findAndDelete, scriptOps, OP_CODESEPARATOR } from "./legacy.js";
+import { legacySighash, segwitSighash, findAndDelete, scriptOps, OP_CODESEPARATOR } from "./legacy.js";
 import { parsePubkey, parseDerLax, verifyDigest, big, N } from "./ecverify.js";
 
 export const F = {
@@ -82,6 +82,10 @@ function checkPubKeyEncoding(pub, flags) {
   }
 }
 
+function witnessKey(pub, flags, ctx) {
+  if (ctx.sigversion === 1 && (flags & F.WITNESS_PUBKEYTYPE) && !(pub.length === 33 && (pub[0] === 2 || pub[0] === 3))) fail("WITNESS_PUBKEYTYPE");
+}
+
 export function checkSig(sig, pub, scriptCode, ctx) {
   if (!sig.length) return false;
   if (ctx.accept && ctx.accept(sig, pub)) return true;
@@ -90,7 +94,7 @@ export function checkSig(sig, pub, scriptCode, ctx) {
   if (!Q) return false;
   const rs = parseDerLax(sig.subarray(0, sig.length - 1));
   if (!rs) return false;
-  const z = big(legacySighash(ctx.tx, ctx.index, scriptCode, hashType));
+  const z = big(ctx.sigversion === 1 ? segwitSighash(ctx.tx, ctx.index, scriptCode, ctx.amount, hashType) : legacySighash(ctx.tx, ctx.index, scriptCode, hashType));
   return verifyDigest(z, rs, Q);
 }
 
@@ -236,11 +240,14 @@ export function evalScript(stack, script, flags, ctx, trace) {
         case 0xac: case 0xad: {
           const pub = top(-1), sig = top(-2);
           let code = script.subarray(ops[codeHash] ? ops[codeHash].start : script.length);
-          const del = findAndDelete(code, pushOf(sig));
-          if (del.count && (flags & F.CONST_SCRIPTCODE)) fail("SIG_FINDANDDELETE");
-          code = del.script;
+          if (ctx.sigversion !== 1) {
+            const del = findAndDelete(code, pushOf(sig));
+            if (del.count && (flags & F.CONST_SCRIPTCODE)) fail("SIG_FINDANDDELETE");
+            code = del.script;
+          }
           checkSigEncoding(sig, flags);
           checkPubKeyEncoding(pub, flags);
+          witnessKey(pub, flags, ctx);
           const ok = checkSig(sig, pub, code, ctx);
           if (!ok && (flags & F.NULLFAIL) && sig.length) fail("NULLFAIL");
           pop(); pop();
@@ -266,7 +273,7 @@ export function evalScript(stack, script, flags, ctx, trace) {
           i += nSigsTotal;
           if (stack.length < i) fail("INVALID_STACK_OPERATION");
           let code = script.subarray(ops[codeHash] ? ops[codeHash].start : script.length);
-          for (let k = 0; k < nSigsTotal; k++) {
+          for (let k = 0; k < nSigsTotal && ctx.sigversion !== 1; k++) {
             const del = findAndDelete(code, pushOf(top(-isig - k)));
             if (del.count && (flags & F.CONST_SCRIPTCODE)) fail("SIG_FINDANDDELETE");
             code = del.script;
@@ -276,6 +283,7 @@ export function evalScript(stack, script, flags, ctx, trace) {
             const sig = top(-isig), pub = top(-ikey);
             checkSigEncoding(sig, flags);
             checkPubKeyEncoding(pub, flags);
+            witnessKey(pub, flags, ctx);
             const good = checkSig(sig, pub, code, ctx);
             if (trace) trace({ op: "multisig-step", ok: good, sig, pub, code });
             if (good) { isig++; nSigs--; }
@@ -316,6 +324,35 @@ export function pushOf(data) {
 const isPushOnly = (script) => { const { ops, bad } = scriptOps(script); return !bad && ops.every((o) => o.op <= 0x60); };
 const isP2SH = (s) => s.length === 23 && s[0] === 0xa9 && s[1] === 0x14 && s[22] === 0x87;
 
+function witnessProgram(spk) {
+  if (spk.length < 4 || spk.length > 42) return null;
+  const v = spk[0] === 0 ? 0 : spk[0] >= 0x51 && spk[0] <= 0x60 ? spk[0] - 0x50 : -1;
+  if (v < 0 || spk[1] + 2 !== spk.length || spk[1] < 2 || spk[1] > 40) return null;
+  return { version: v, program: spk.subarray(2) };
+}
+
+function runWitness({ version, program }, witness, flags, ctx, trace) {
+  if (version !== 0) return;
+  let script, stack;
+  if (program.length === 32) {
+    if (!witness.length) fail("WITNESS_PROGRAM_WITNESS_EMPTY");
+    script = witness[witness.length - 1];
+    if (!equalBytes(sha256(script), program)) fail("WITNESS_PROGRAM_MISMATCH");
+    stack = witness.slice(0, -1).map((x) => x.slice());
+  } else if (program.length === 20) {
+    if (witness.length !== 2) fail("WITNESS_PROGRAM_MISMATCH");
+    script = Uint8Array.from([0x76, 0xa9, 0x14, ...program, 0x88, 0xac]);
+    stack = witness.map((x) => x.slice());
+  } else fail("WITNESS_PROGRAM_WRONG_LENGTH");
+  for (const item of stack) if (item.length > MAX_PUSH) fail("PUSH_SIZE");
+  const wctx = { ...ctx, sigversion: 1 };
+  evalScript(stack, script, flags, wctx, trace);
+  if (stack.length !== 1) fail("CLEANSTACK");
+  if (!toBool(stack[0])) fail("EVAL_FALSE");
+}
+
+const equalBytes = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+
 export function verifyScript(scriptSig, scriptPubKey, flags, ctx, trace) {
   try {
     if ((flags & F.SIGPUSHONLY) && !isPushOnly(scriptSig)) fail("SIG_PUSHONLY");
@@ -331,6 +368,18 @@ export function verifyScript(scriptSig, scriptPubKey, flags, ctx, trace) {
       evalScript(final, redeem, flags, ctx, trace);
       if (!final.length || !toBool(final[final.length - 1])) fail("EVAL_FALSE");
     }
+    const witness = ctx.witness || [];
+    let hadWitness = false;
+    if (flags & F.WITNESS) {
+      const prog = witnessProgram(scriptPubKey);
+      if (prog) {
+        hadWitness = true;
+        if (scriptSig.length) fail("WITNESS_MALLEATED");
+        runWitness(prog, witness, flags, ctx, trace);
+        final = [TRUE];
+      }
+    }
+    if ((flags & F.WITNESS) && !hadWitness && witness.length) fail("WITNESS_UNEXPECTED");
     if (flags & F.CLEANSTACK) { if (final.length !== 1) fail("CLEANSTACK"); }
     return { ok: true, error: "OK" };
   } catch (e) {

@@ -134,3 +134,26 @@ export function legacySighash(tx, index, scriptCode, hashType) {
   const body = serializeLegacy({ version: tx.version, ins, outs, locktime: tx.locktime });
   return sha256(sha256(body, u32(hashType >>> 0)));
 }
+
+export function segwitSighash(tx, index, scriptCode, amount, hashType) {
+  const base = hashType & 0x1f, anyone = (hashType & SIGHASH_ANYONECANPAY) !== 0;
+  const zero = new Uint8Array(32);
+  const dsha = (b) => sha256(sha256(b));
+  const hashPrevouts = anyone ? zero : dsha(concat(...tx.ins.map((i) => concat(i.txid, u32(i.vout >>> 0)))));
+  const hashSequence = anyone || base === SIGHASH_SINGLE || base === SIGHASH_NONE ? zero : dsha(concat(...tx.ins.map((i) => u32(i.sequence >>> 0))));
+  const outBytes = (o) => concat(u64(o.value), varint(o.script.length), o.script);
+  let hashOutputs = zero;
+  if (base !== SIGHASH_SINGLE && base !== SIGHASH_NONE) hashOutputs = dsha(concat(...tx.outs.map(outBytes)));
+  else if (base === SIGHASH_SINGLE && index < tx.outs.length) hashOutputs = dsha(outBytes(tx.outs[index]));
+  const i = tx.ins[index];
+  return dsha(concat(u32(tx.version >>> 0), hashPrevouts, hashSequence, i.txid, u32(i.vout >>> 0), varint(scriptCode.length), scriptCode, u64(amount), u32(i.sequence >>> 0), hashOutputs, u32(tx.locktime >>> 0), u32(hashType >>> 0)));
+}
+
+export function serializeWitness(tx) {
+  const legacy = serializeLegacy(tx);
+  if (!tx.ins.some((x) => x.witness && x.witness.length)) return legacy;
+  const parts = [legacy.subarray(0, 4), Uint8Array.of(0, 1), legacy.subarray(4, legacy.length - 4)];
+  for (const x of tx.ins) { const w = x.witness || []; parts.push(varint(w.length)); for (const item of w) parts.push(varint(item.length), item); }
+  parts.push(legacy.subarray(legacy.length - 4));
+  return concat(...parts);
+}
