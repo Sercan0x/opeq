@@ -1,4 +1,4 @@
-# OPEQ Quantum v3: design notes and attack round (draft, 2026-12-07)
+# OPEQ Quantum v3: design notes (draft, 2026-12-07)
 
 v3 replaces the v1 QSB vault. It follows the PQSB-Legacy construction published by Espresso Systems ("Practical Quantum Safe Bitcoin", https://github.com/EspressoSystems/PQSB). The construction is theirs; the code here is ours (web/lib/qv3.js, gpu/qv3solve.c), written from their paper and docs without using their code. Earlier work it builds on: StarkWare's QSB, Robin Linus' Binohash, Fireblocks' PQB.
 
@@ -31,19 +31,12 @@ Measured on a laptop CPU (i5-13500H, 16 threads, native solver with SHA-NI): a 1
 3. Every vault gets its own seed. qv3 mixes the parameters into the seed, and the vault index comes from the master.
 4. Real vaults need explicit parameters of at least 124 bits; test parameters must be marked as tests.
 
-## Attack round (2026-12-07)
+## Security notes
 
-Three independent reviews: forging a spend, solver correctness, security accounting.
-
-- Security accounting: the predicate matches the paper (both signs are already counted in p_D). Revealed scalars cannot be reused across components (unique commitments). The rung chain forces the forger to one subset assignment. Levels 124/132/140 hold for our exact predicate.
-- Solver: no bug. About 4,000 hits matched the JavaScript reference exactly. Every subset is enumerated once. The low success rate seen in one run was chance (60 full sweeps at the real parameters gave 82% against an expected 71%).
-- Forgery review: the automated reviewer stopped early. Our own argument for the unclamped table selections: a selection index that points outside the table either copies an item whose hash would need a preimage, or consumes a witness item. Consuming one shifts later fixed-depth fetches, so the topmost remaining witness role receives a list commitment, which is not a valid key, signature or number (commitments that parse as DER are rejected at build time). Only an opening role can absorb it, and that starts a hash chain that ends only at a preimage. This is an argument, not a proof, the same status as in Espresso's paper. An external review should look here first.
-
-Fixed after the round:
-- `build()` requires explicit parameters and refuses fewer than 124 bits unless marked as a test.
-- Seeds are mixed with the parameters.
-- Committed scalars must sit further apart than the predicate window (the native solver relies on it).
-- The native solver refuses thread counts outside 1 to 64.
+- The predicate matches the paper; both signs are already counted in p_D. Revealed scalars cannot be reused across components (unique commitments). The rung chain leaves an observer exactly one subset assignment. Levels 124/132/140 hold for our exact predicate.
+- The native solver and the JavaScript reference agree on every hit tested, and every subset is enumerated once.
+- Unclamped table selections: an index that points outside the table either copies an item whose hash would need a preimage, or consumes a witness item. Consuming one shifts later fixed-depth fetches, so the topmost remaining witness role receives a list commitment, which is not a valid key, signature or number (commitments that parse as DER are rejected at build time). Only an opening role can absorb it, and that starts a hash chain that ends only at a preimage. This is an argument, not a proof, the same status as in Espresso's paper. An external review should look here first.
+- `build()` requires explicit parameters and refuses fewer than 124 bits unless marked as a test. Seeds are mixed with the parameters. Committed scalars must sit further apart than the predicate window.
 
 Open:
 - Wire v3 into the vault tool (pre-solved setup, kit, PSBT funding). The withdrawal size is about 1.75 kB, so the v1 fee constant must change.

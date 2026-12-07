@@ -79,6 +79,6 @@ On a local regtest chain with Bitcoin Core 32.1: the funding transaction was bui
 ## Not covered by this note
 
 - An independent review of the script and the counting above.
-- Implementation bugs in the solver and the witness builder beyond our tests and the first attack round (2026-12-05).
+- Implementation bugs in the solver and the witness builder beyond our own tests.
 - Miner behaviour: the transactions are non-standard and depend on miner-direct submission (MARA Slipstream).
 - Soft-fork risk: FindAndDelete removal (proposed in 2019, not in BIP-54), and BIP-361 phase B, which does not define hash-secured legacy scripts.

@@ -30,11 +30,11 @@ Espresso publishes 2^31.8 / 2^39.8 / 2^47.8 for these levels. Those figures coun
 
 Our CUDA search runs at 3.97 x 10^9 nonces per second on an RTX 5090. The CPU search runs at about 30 x 10^6 per second on a 16-thread laptop.
 
-## Review (2026-12-07)
+## Testing
 
-- Solver: C, CUDA and JavaScript agree on every nonce tested; GPU digests match the host reference 16/16; hit rates match theory.
-- Relay: funding and withdrawals pass Bitcoin Core's default policy (separate node, standard transactions only). The withdrawal fee is planned for 1,100 vB (measured 1,060 to 1,075). A withdrawal whose fixed fee falls below the relay minimum is rescued by CPFP from the hot output (tested with submitpackage).
-- Script: an automated review of the pins construction could not be completed. Our own fuzzing of the witness (indices pointing anywhere, swaps, deletions, insertions, bit flips) accepted none of about 6,000 mutations. Fuzzing is not a proof. Espresso's own documentation states the pins lock is unreviewed; an external review is required before real funds.
+- C, CUDA and JavaScript agree on every nonce tested; GPU digests match the host reference 16/16; per-position hit rates match theory.
+- Funding and withdrawals pass Bitcoin Core's default policy (separate node, standard transactions only). The withdrawal fee is planned for 1,100 vB (measured 1,060 to 1,075). A withdrawal whose fixed fee falls below the relay minimum is rescued by CPFP from the hot output (tested with submitpackage).
+- Fuzzing the witness (indices pointing anywhere, swaps, deletions, insertions, bit flips) accepted none of about 6,000 mutations. Fuzzing is not a proof. Espresso's documentation states the pins lock is unreviewed; an external review is required before real funds.
 
 ## Rules
 
