@@ -289,12 +289,14 @@ export class Esplora {
     for (let attempt = 0; attempt < 4; attempt++) {
       let r = null;
       try { r = await fetch(this.base + path, { redirect: "error", signal: AbortSignal.timeout(15000) }); } catch { r = null; }
-      if (r && r.ok) return r;
+      if (r && r.ok) { this.down = 0; return r; }
       if (r && r.status === 429) this.hit = Date.now();
       if (r && r.status !== 429 && r.status < 500) { const e = new Error(`the Bitcoin network service answered ${r.status}`); e.status = r.status; throw e; }
       last = r ? `the Bitcoin network service answered ${r.status}` : last;
+      if (!r && attempt >= 1) break;
       await new Promise((res) => setTimeout(res, 800 * (attempt + 1)));
     }
+    this.down = Date.now();
     throw new Error(`${last}; try again in a minute`);
   }
   async get(path, max = 65536) {
@@ -357,7 +359,9 @@ export class Network {
   get pace() { return this.paceBase && this.list.some((e) => Date.now() - (e.hit || 0) < 120000) ? Math.max(this.paceBase, 1500) : this.paceBase; }
   set pace(v) { this.paceBase = v; }
   async each(fn) {
-    const r = await Promise.allSettled(this.list.map(fn));
+    const resting = (e) => Date.now() - (e.down || 0) < 180000;
+    const skip = this.list.every(resting) ? () => false : resting;
+    const r = await Promise.allSettled(this.list.map((e) => (skip(e) ? Promise.reject(new Error("the Bitcoin network service is not answering; skipped for a few minutes")) : fn(e))));
     return r.map((x) => (x.status === "fulfilled" ? { ok: true, value: x.value } : { ok: false, error: x.reason }));
   }
   async both(fn) {
