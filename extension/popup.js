@@ -142,6 +142,7 @@ function sync() {
   const left = evmOn() ? evmLeft() : solLeft();
   $("m-left").textContent = Number.isFinite(left) ? `${left} left` : "";
   $("m-expand").hidden = !globalThis.chrome?.runtime?.getURL;
+  for (const k of ["tokens", "multisig"]) { const m = document.querySelector(`.mlist [data-go="${k}"]`); if (m) m.hidden = btcOn; }
   $("p-menu").hidden = !walletOpen();
   const unknown = evmOn() ? false : solUnknown;
   const top = $("log").firstElementChild;

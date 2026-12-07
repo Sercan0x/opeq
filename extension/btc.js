@@ -13,7 +13,7 @@ const SEAL_WAIT = 3600000;
 const SEAL_BATCH = 6;
 const CONFIRM_BATCH = 6;
 let sealErr = "", chainApi = null;
-let ui = null, wallet = null, vault = null, loading = null;
+let ui = null, wallet = null, vault = null, loading = null, refreshing = null;
 
 const hide = (id, on) => $(id).classList.toggle("hidden", on);
 export const fmt = (sats) => {
@@ -112,6 +112,7 @@ export async function open() {
     $("bt-load-text").textContent = "Deriving your Bitcoin keys from your words…";
     try {
       const w = await BtcWallet.fromMaster(s.master, NETNAME);
+      if (!ui.session() || ui.session().id !== s.id) { w.wipe(); return; }
       w.store = storeFor(s.id);
       w.sync();
       w.reserved = QVU.reserved();
@@ -244,12 +245,20 @@ async function saveKit() {
 }
 
 async function refresh() {
+  if (refreshing) return refreshing;
+  refreshing = scanAndPaint();
+  try { return await refreshing; } finally { refreshing = null; }
+}
+
+async function scanAndPaint() {
   if (!wallet) return;
+  const w = wallet;
   $("bt-state").textContent = "checking";
   hide("bt-load", false);
   $("bt-load-text").textContent = "Checking your Bitcoin addresses…";
-  try { await wallet.scan((n) => { $("bt-load-text").textContent = `Checking your Bitcoin addresses… ${n}`; }); }
-  finally { hide("bt-load", true); }
+  try { await w.scan((n) => { if (wallet === w) $("bt-load-text").textContent = `Checking your Bitcoin addresses… ${n}`; }); }
+  finally { if (wallet === w) hide("bt-load", true); }
+  if (wallet !== w) return;
   $("bt-bal").textContent = fmt(wallet.balance());
   const recv = wallet.receiveAddress();
   $("bt-addr").textContent = recv;
@@ -374,13 +383,19 @@ async function checkPending() {
   await refresh();
 }
 
+export function background(fn) {
+  const e = $("bt-err");
+  if (e) e.textContent = "";
+  return fn().catch((err) => { const x = $("bt-err"); if (x && wallet) x.textContent = err && err.message ? err.message : String(err); });
+}
+
 export function init(u) {
   ui = u;
   if (!$("btc-view")) return;
   $("bt-to").placeholder = `${NETWORKS[NETNAME].hrp}1…`;
   hide("bt-private-row", !NET.mainnet);
   $("bt-copy").addEventListener("click", (e) => ui.copyTo(e.currentTarget, $("bt-addr").textContent, "Bitcoin address copied"));
-  $("bt-refresh").addEventListener("click", () => ui.guard("bt-err", null, refresh));
+  $("bt-refresh").addEventListener("click", () => background(refresh));
   $("bt-send-go").addEventListener("click", () => ui.guard("bt-err", "bt-ok", sendFlow));
   $("bt-exp-go").addEventListener("click", () => ui.guard("bt-err", "bt-ok", secureFlow));
   $("bt-pend-check").addEventListener("click", () => ui.guard("bt-err", "bt-ok", checkPending));
