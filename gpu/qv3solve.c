@@ -217,6 +217,26 @@ static int predicate_range(U256 z0, U256 z1, const U256 *lo, const U256 *hi) {
 }
 
 static int H4; static U256 LO4[16], HI4[16]; static Ctx base4[17]; static uint64_t hit4;
+static uint32_t mid4[17][8]; static uint8_t tail4[17][128]; static int nblk4[17], lockAt4[17];
+static void prep4(int k, const uint8_t *p, size_t len) {
+  Ctx c; init(&c); size_t full = len / 64 * 64; update(&c, p, full); memcpy(mid4[k], c.s, 32);
+  size_t r = len - full; uint8_t *t = tail4[k]; memset(t, 0, 128); memcpy(t, p + full, r);
+  lockAt4[k] = r; t[r + 4] = 1; t[r + 8] = 0x80;
+  nblk4[k] = r + 8 + 1 + 8 <= 64 ? 1 : 2;
+  uint64_t bits = (uint64_t)(len + 8) * 8; for (int i = 0; i < 8; i++) t[64 * nblk4[k] - 1 - i] = bits >> (8 * i);
+}
+static void digest4(int k, uint32_t lt, U256 *z) {
+  uint8_t t[128]; memcpy(t, tail4[k], 64 * nblk4[k]);
+  int a = lockAt4[k]; t[a] = lt; t[a + 1] = lt >> 8; t[a + 2] = lt >> 16; t[a + 3] = lt >> 24;
+  uint32_t s1[8]; memcpy(s1, mid4[k], 32);
+  for (int b = 0; b < nblk4[k]; b++) compress(s1, t + 64 * b);
+  uint8_t blk[64] = {0};
+  for (int i = 0; i < 8; i++) { blk[4 * i] = s1[i] >> 24; blk[4 * i + 1] = s1[i] >> 16; blk[4 * i + 2] = s1[i] >> 8; blk[4 * i + 3] = s1[i]; }
+  blk[32] = 0x80; blk[62] = 0x01; blk[63] = 0x00;
+  uint32_t s2[8]; memcpy(s2, IV, 32); compress(s2, blk);
+  uint8_t h[32]; for (int i = 0; i < 8; i++) { h[4 * i] = s2[i] >> 24; h[4 * i + 1] = s2[i] >> 16; h[4 * i + 2] = s2[i] >> 8; h[4 * i + 3] = s2[i]; }
+  *z = modq(frombe(h));
+}
 static void range_for(int b, U256 *lo, U256 *hi) {
   memset(lo, 0, sizeof *lo); memset(hi, 0, sizeof *hi);
   int lb = 8 * b - 9, hb = 8 * b - 1;
@@ -231,10 +251,9 @@ static void *stage4(void *arg) {
     for (uint64_t k = chunk; k < end; k++) {
       uint64_t n = nstart + k;
       uint32_t lt = 500000000u + (uint32_t)n;
-      uint8_t tail[8] = {lt, lt >> 8, lt >> 16, lt >> 24, 1, 0, 0, 0};
       U256 z[17]; int have = 0, ok = 1;
       for (int l = 0; l < H4 && ok; l++) {
-        while (have <= l + 1) { uint8_t h[32]; Ctx c = base4[have]; update(&c, tail, 8); sha256d(&c, h); z[have] = modq(frombe(h)); have++; }
+        while (have <= l + 1) { digest4(have, lt, &z[have]); have++; }
         if (!predicate_range(z[l + 1], z[l], &LO4[l], &HI4[l])) ok = 0;
       }
       if (ok) { if (!atomic_exchange(&found, 1)) hit4 = n; break; }
@@ -281,7 +300,7 @@ int main(int argc, char **argv) {
     H4 = atoi(field(&line));
     for (int l = 0; l < H4; l++) range_for(atoi(field(&line)) - 28, &LO4[l], &HI4[l]);
     load_cands(&line);
-    for (int k = 0; k <= H4; k++) { size_t l; uint8_t *p = unhex(field(&line), &l); init(&base4[k]); update(&base4[k], p, l); free(p); }
+    for (int k = 0; k <= H4; k++) { size_t l; uint8_t *p = unhex(field(&line), &l); prep4(k, p, l); free(p); }
     nstart = strtoull(field(&line), 0, 10); ncount = strtoull(field(&line), 0, 10);
     for (int i = 0; i < nthreads; i++) pthread_create(&th[i], 0, stage4, 0);
     for (int i = 0; i < nthreads; i++) pthread_join(th[i], 0);
