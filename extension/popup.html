@@ -140,6 +140,7 @@
     <p class="hint ev-last hidden" id="bt-pend" role="status"><span id="bt-pend-text"></span> <button class="btn btn-quiet btn-sm" id="bt-pend-check" type="button">Check status</button></p>
     <p class="hint ev-last hidden" id="bt-last"><span id="bt-last-text"></span> <a id="bt-last-link" rel="noopener noreferrer" target="_blank">View on mempool.space</a></p>
     <button class="qv-open" id="bt-qv-open" type="button"><span><b>Quantum vault</b><small id="bt-qv-open-sub">Lock bitcoin behind hash puzzles. Opens in a tab.</small></span></button>
+    <div class="card hidden" id="bt-keys"><p class="hint">Your Bitcoin keys come from the same 24 recovery words as the rest of this wallet.</p><div class="row"><button class="btn btn-quiet btn-sm" id="bt-keys-done" type="button">Done</button></div></div>
     <div class="card" id="bt-send">
       <h2 class="silk"><span>PCIE_B</span><b>send bitcoin</b></h2>
       <label class="f" for="bt-to">To address</label><input type="text" id="bt-to" spellcheck="false" autocomplete="off" placeholder="bc1…">
@@ -538,7 +539,7 @@
           <button class="btn btn-line btn-sm" id="k-rekey" type="button">Rekey now</button>
           <p class="ok" id="k-ok"></p><p class="err" id="k-err" role="alert"></p>
         </div>
-        <div class="sub">
+        <div class="sub" id="k-words-box">
           <h3 class="silk"><span>TPM</span><b>recovery words</b></h3>
           <button class="btn btn-line btn-sm" id="k-words" type="button">Show recovery words</button>
           <div id="k-auth" class="hidden">
