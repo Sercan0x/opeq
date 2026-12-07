@@ -171,6 +171,21 @@ int main(int argc, char** argv) {
   std::vector<std::vector<uint8_t>> pre(H + 1);
   for (int k = 0; k <= H; k++) pre[k] = unhexs(f[p++]);
   uint64_t nstart = strtoull(f[p++].c_str(), 0, 10), ncount = strtoull(f[p++].c_str(), 0, 10);
+  uint32_t seq0 = argc > 3 ? (uint32_t)strtoul(argv[3], 0, 10) : 0, seqCount = argc > 4 ? (uint32_t)strtoul(argv[4], 0, 10) : 1;
+  uint32_t maxHits = argc > 5 ? (uint32_t)strtoul(argv[5], 0, 10) : 16, printed = 0;
+  uint32_t baseSeq = 0x80000000u;
+  for (int k = 0; k <= H; k++) { size_t at = pre[k].size() - 36; baseSeq = pre[k][at] | pre[k][at + 1] << 8 | pre[k][at + 2] << 16 | (uint32_t)pre[k][at + 3] << 24; }
+  uint32_t *dOut, *dDbg; CK(cudaMalloc(&dOut, 4 * 4097)); CK(cudaMalloc(&dDbg, 4 * 16 * 16));
+  uint32_t nc = cand.size();
+  CK(cudaMemcpyToSymbol(cCand, cand.data(), sizeof(W8) * nc)); CK(cudaMemcpyToSymbol(cNcand, &nc, 4));
+  CK(cudaMemcpyToSymbol(cLo, &lo[0], sizeof(W8))); CK(cudaMemcpyToSymbol(cHi, &hi[0], sizeof(W8)));
+  auto t0 = std::chrono::steady_clock::now();
+  uint64_t total = 0, gpuHits = 0;
+  for (uint32_t si = 0; si < seqCount; si++) {
+  uint32_t seq = baseSeq + seq0 + si;
+  uint8_t sq[4] = {(uint8_t)seq, (uint8_t)(seq >> 8), (uint8_t)(seq >> 16), (uint8_t)(seq >> 24)};
+  { HCtx c; hinit(&c); hupdate(&c, sq, 4); uint8_t h[32]; hfinal(&c, h); HCtx d; hinit(&d); hupdate(&d, h, 32); hfinal(&d, h);
+    for (int k = 0; k <= H; k++) { memcpy(&pre[k][36], h, 32); memcpy(&pre[k][pre[k].size() - 36], sq, 4); } }
   uint32_t mid[2][8], tail[2][32] = {{0}}, blocks[2], lockAt[2];
   for (int k = 0; k < 2; k++) {
     HCtx c; hinit(&c);
@@ -189,15 +204,10 @@ int main(int argc, char** argv) {
     if (blocks[k] > 2) { fprintf(stderr, "tail too long\n"); return 2; }
     for (size_t i = 0; i < t.size() / 4; i++) tail[k][i] = (uint32_t)t[4 * i] << 24 | (uint32_t)t[4 * i + 1] << 16 | (uint32_t)t[4 * i + 2] << 8 | t[4 * i + 3];
   }
-  uint32_t nc = cand.size();
   CK(cudaMemcpyToSymbol(cMid, mid, sizeof mid)); CK(cudaMemcpyToSymbol(cTail, tail, sizeof tail));
   CK(cudaMemcpyToSymbol(cBlocks, blocks, sizeof blocks)); CK(cudaMemcpyToSymbol(cLockAt, lockAt, sizeof lockAt));
-  CK(cudaMemcpyToSymbol(cCand, cand.data(), sizeof(W8) * nc)); CK(cudaMemcpyToSymbol(cNcand, &nc, 4));
-  CK(cudaMemcpyToSymbol(cLo, &lo[0], sizeof(W8))); CK(cudaMemcpyToSymbol(cHi, &hi[0], sizeof(W8)));
-  uint32_t *dOut, *dDbg; CK(cudaMalloc(&dOut, 4 * 4097)); CK(cudaMalloc(&dDbg, 4 * 16 * 16));
-  const uint32_t chunk = 1u << 26;
-  auto t0 = std::chrono::steady_clock::now();
-  uint64_t done = 0, gpuHits = 0;
+  const uint32_t chunk = 1u << 28;
+  uint64_t done = 0;
   while (done < ncount) {
     uint32_t n = (uint32_t)std::min<uint64_t>(chunk, ncount - done);
     uint32_t base = (uint32_t)(nstart + done);
@@ -221,12 +231,14 @@ int main(int argc, char** argv) {
       for (int c = 0; c <= H; c++) hdigest(pre[c], lt, z[c].data());
       bool all = true;
       for (int l = 0; l < H && all; l++) all = predicate8(z[l + 1].data(), z[l].data(), cand.data(), nc, lo[l].w, hi[l].w);
-      if (all) { printf("HIT4 %u\n", off); fprintf(stderr, "%llu tries, %llu position-0 hits\n", (unsigned long long)(done + n), (unsigned long long)gpuHits); return 0; }
+      if (all) { printf("HIT4 %u %u\n", seq0 + si, off); fflush(stdout); if (++printed >= maxHits) { printf("DONE\n"); return 0; } }
     }
     done += n;
-    double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-    fprintf(stderr, "%llu nonces, %.1f s, %.1f M nonces/s, %llu position-0 hits\n", (unsigned long long)done, sec, done / sec / 1e6, (unsigned long long)gpuHits);
   }
-  printf("NONE4\n");
+  total += done;
+  double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+  fprintf(stderr, "seq %u done: %.3g nonces, %.1f s, %.1f M nonces/s, %llu position-0 hits\n", seq0 + si, (double)total, sec, total / sec / 1e6, (unsigned long long)gpuHits);
+  }
+  printf("DONE\n");
   return 0;
 }
