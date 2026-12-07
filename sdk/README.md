@@ -235,8 +235,8 @@ X402_FACILITATOR=https://x402.org/facilitator node sdk/test/e2e_agent_devnet.mjs
 - `run.mjs` checks the JS code against vectors from the Python reference implementation (`sdk/test/gen_vectors.py`): words, key trees, addresses, signatures and the exact signed message. Every result must be byte-identical.
 - `e2e_anvil.mjs` runs a full EVM account on a local chain: setup, sends, offline verification, and a takeover from a second device.
 - `e2e_devnet.mjs` does the same on Solana devnet: activate, send, verify, rekey.
-- `attack020.mjs` covers the 0.2.0 attack round: a lying RPC blockhash, payment requests that must be refused before any funds move, receiver and signing-domain checks, hostile execute calldata, short passwords, and secrets in logs.
-- `attack021.mjs` covers the 0.2.1 round: a wallet record restored from an older copy is refused, because `FileStore` keeps a key counter mark next to each record.
+- `attack020.mjs` covers hostile inputs for 0.2.0: a lying RPC blockhash, payment requests that must be refused before any funds move, receiver and signing-domain checks, hostile execute calldata, short passwords, and secrets in logs.
+- `attack021.mjs` covers 0.2.1: a wallet record restored from an older copy is refused, because `FileStore` keeps a key counter mark next to each record.
 - `bitcoin.mjs` runs the Bitcoin wallet against a fake coin server and fake calendars: sends, pending spends shared through the store, exposed coins, seals from stamp to block, recovery kits and a verifier that refuses tampered seals.
 - `attack.mjs` runs the attacks from the security review: lock races between processes, symlink and permission tricks on the wallet folder, signature forgeries against the verifiers, malformed amounts and data, shared fee keys, and packing a stray wallet file.
 
