@@ -342,7 +342,7 @@ function cosign(z, priv) {
 
 const u32le = (v) => Uint8Array.of(v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255);
 
-function splitPreimage(tx, code) {
+export function splitPreimage(tx, code) {
   const body = serializeLegacy({ ...tx, ins: [{ ...tx.ins[0], scriptSig: code }] });
   const head = 4 + 1 + 36 + pushOf(code).length - code.length;
   const prefix = body.subarray(0, head + code.length);

@@ -1,4 +1,5 @@
 import * as Q4 from "./qv4.js";
+import * as Q3 from "./qv3.js";
 import * as QV from "./quantum.js";
 import * as L from "./legacy.js";
 import * as S from "./script.js";
@@ -9,17 +10,26 @@ export const KINDS = Object.freeze({
   "v4-96": Object.freeze({ scheme: "v4", level: 96, params: Q4.LEVELS[96] }),
   "v4-test": Object.freeze({ scheme: "v4", level: 64, params: Q4.TEST_LEVEL }),
   "v4-unit": Object.freeze({ scheme: "v4", level: 49, params: Object.freeze({ D: [59, 59, 59, 59, 59, 59, 59, 59, 59], N: 79, pins: 4, test: true }) }),
+  "v3-124": Object.freeze({ scheme: "v3", level: 124, params: Q3.LEVELS[124] }),
+  "v3-132": Object.freeze({ scheme: "v3", level: 132, params: Q3.LEVELS[132] }),
+  "v3-140": Object.freeze({ scheme: "v3", level: 140, params: Q3.LEVELS[140] }),
+  "v3-test": Object.freeze({ scheme: "v3", level: 64, params: Q3.TEST_LEVEL }),
 });
 
+export const V3_WITHDRAW_VBYTES = 1800;
+
 const kindOf = (k) => { const x = KINDS[k]; if (!x) throw new Error("unknown vault kind"); return x; };
-export const vaultFor = (master, index, kind) => Q4.build(QV.vaultSeed(master, index), kindOf(kind).params);
+export const schemeOf = (kind) => kindOf(kind).scheme;
+export const vaultFor = (master, index, kind) => (kindOf(kind).scheme === "v3" ? Q3 : Q4).build(QV.vaultSeed(master, index), kindOf(kind).params);
+const lockScript = (b, kind) => (kindOf(kind).scheme === "v3" ? b.script : Q4.p2wsh(b));
 
 export async function prepare(wallet, { master, firstIndex, kind, amount, tranches, feeRate, withdrawFeeRate }) {
   if (kindOf(kind).params.test && wallet.net === "main") throw new Error("test vaults are for the test network only");
   const hotRows = wallet.freshMany(0, tranches);
   const hotScripts = hotRows.map((r) => outputScript(r.address, wallet.net));
-  const planned = QV.plan({ total: amount, tranches, feeRate: withdrawFeeRate, hotScripts, withdrawVbytes: Q4.WITHDRAW_VBYTES });
-  const outputs = planned.steps.map((s) => ({ value: s.amount, script: Q4.p2wsh(vaultFor(master, firstIndex + s.k, kind)) }));
+  const v3 = kindOf(kind).scheme === "v3";
+  const planned = QV.plan({ total: amount, tranches, feeRate: withdrawFeeRate, hotScripts, withdrawVbytes: v3 ? V3_WITHDRAW_VBYTES : Q4.WITHDRAW_VBYTES });
+  const outputs = planned.steps.map((s) => ({ value: s.amount, script: lockScript(vaultFor(master, firstIndex + s.k, kind), kind) }));
   const plan = await wallet.vaultPlan(outputs, feeRate, hotRows.map((r) => r.address));
   if (plan.inputs.some((i) => !/^(bc1q|tb1q|bcrt1q)/.test(i.address))) throw new Error("vault funding needs native SegWit coins");
   const txid = unsignedTxid(plan.inputs, plan.outputs);
@@ -40,10 +50,18 @@ export function template(rec, k) {
 
 export function check(rec, master, k, tx) {
   const b = vaultFor(master, rec.firstIndex + k, rec.kind), s = rec.steps[k];
-  if (L.hex(Q4.p2wsh(b)) !== rec.outputs[k].script) throw new Error("this vault does not belong to these words");
+  const v3 = kindOf(rec.kind).scheme === "v3";
+  if (L.hex(lockScript(b, rec.kind)) !== rec.outputs[k].script) throw new Error("this vault does not belong to these words");
   const t = template(rec, k);
   const ok = tx.version === 2 && tx.ins.length === 1 && L.hex(tx.ins[0].txid) === L.hex(t.ins[0].txid) && tx.ins[0].vout === k && tx.outs.length === 1 && tx.outs[0].value === t.outs[0].value && L.hex(tx.outs[0].script) === L.hex(t.outs[0].script);
   if (!ok) throw new Error(`withdrawal ${k + 1} does not pay the planned amount to the planned address`);
+  if (v3) {
+    if (tx.ins[0].witness && tx.ins[0].witness.length) throw new Error(`withdrawal ${k + 1} carries witness data it should not have`);
+    const r = S.verifyScript(tx.ins[0].scriptSig, b.script, S.CONSENSUS & ~(S.F.WITNESS | S.F.TAPROOT), { tx, index: 0 });
+    if (!r.ok) throw new Error(`withdrawal ${k + 1} fails Bitcoin's rules (${r.error})`);
+    if (L.serializeLegacy(tx).length > V3_WITHDRAW_VBYTES) throw new Error(`withdrawal ${k + 1} is larger than its planned fee covers`);
+    return true;
+  }
   const flags = S.CONSENSUS | S.F.WITNESS_PUBKEYTYPE | S.F.NULLFAIL | S.F.STRICTENC | S.F.LOW_S | S.F.MINIMALDATA | S.F.CLEANSTACK;
   const r = S.verifyScript(new Uint8Array(0), Q4.p2wsh(b), flags, { tx, index: 0, amount: BigInt(s.amount), witness: tx.ins[0].witness });
   if (!r.ok) throw new Error(`withdrawal ${k + 1} fails Bitcoin's rules (${r.error})`);
@@ -51,7 +69,7 @@ export function check(rec, master, k, tx) {
   return true;
 }
 
-export const hexOf = (tx) => L.hex(L.serializeWitness(tx));
+export const hexOf = (tx) => L.hex(tx.ins.some((i) => i.witness && i.witness.length) ? L.serializeWitness(tx) : L.serializeLegacy(tx));
 
 export async function seal(rec, master) {
   const chain = rec.steps.map((s) => {
@@ -61,7 +79,7 @@ export async function seal(rec, master) {
     check(rec, master, s.k, tx);
     return { tx, txid: QV.txid(tx), hex: hexTx, step: { amount: BigInt(s.amount), slice: BigInt(s.slice), fee: BigInt(s.fee) }, fundingTxid: rec.txid, index: rec.firstIndex + s.k };
   });
-  return QV.sealWithdrawals(master, chain, { network: rec.net, scheme: "v4", kind: rec.kind });
+  return QV.sealWithdrawals(master, chain, { network: rec.net, scheme: kindOf(rec.kind).scheme, kind: rec.kind });
 }
 
 export async function open(kit, master) { return QV.openWithdrawals(master, kit); }

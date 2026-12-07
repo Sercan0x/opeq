@@ -1,5 +1,6 @@
 import * as QVa from "../lib/qvault.js";
 import * as Q4 from "../lib/qv4.js";
+import * as Q3 from "../lib/qv3.js";
 import * as L from "../lib/legacy.js";
 import { signTx, segwitEncode, hash160, compressed } from "../lib/bitcoin.js";
 import { sha256 } from "../lib/sha256.js";
@@ -42,5 +43,21 @@ ok(!!mism, "a withdrawal is refused against another owner's vault");
 ok(QVa.reservedOutpoints([rec]).has("ab".repeat(32) + ":1"), "the funding coins are reserved while the vault is being solved");
 let mainTest = null; try { await QVa.prepare({ ...wallet, net: "main" }, { master, firstIndex: 0, kind: "v4-test", amount: 2_000_000n, tranches: 1, feeRate: 2, withdrawFeeRate: 2 }); } catch (e) { mainTest = e.message; }
 ok(!!mainTest, "test vaults are refused on mainnet");
+const r3 = await QVa.prepare(wallet, { master, firstIndex: 4, kind: "v3-test", amount: 3_000_000n, tranches: 1, feeRate: 2, withdrawFeeRate: 2 });
+const b3 = QVa.vaultFor(master, 4, "v3-test");
+ok(r3.outputs[0].script === L.hex(b3.script) && QVa.schemeOf("v3-test") === "v3", "a v3 vault funds the bare v3 script");
+const sol3 = Q3.solve(b3, QVa.template(r3, 0), { maxNonces: 200000, maxSubsets: 200000 });
+const tx3 = Q3.witness(b3, sol3);
+ok(QVa.check(r3, master, 0, tx3), "the v3 withdrawal is solved and checked");
+r3.solved[0] = QVa.hexOf(tx3);
+ok(r3.solved[0] === L.hex(L.serializeLegacy(tx3)) && QVa.check(r3, master, 0, L.parseTx(L.unhex(r3.solved[0]))), "the stored v3 withdrawal is plain legacy bytes and still checks after a round trip");
+const kit3 = await QVa.seal(r3, master);
+const back3 = await QVa.open(kit3, master);
+ok(back3.meta.scheme === "v3" && back3.withdrawals[0].hex === r3.solved[0], "the v3 kit opens with scheme v3");
+const bad3 = { ...tx3, outs: [{ ...tx3.outs[0], value: tx3.outs[0].value - 1n }] };
+let e3 = null; try { QVa.check(r3, master, 0, bad3); } catch (e) { e3 = e.message; }
+ok(!!e3, "a v3 withdrawal paying a different amount is refused");
+let m3 = null; try { await QVa.prepare({ ...wallet, net: "main" }, { master, firstIndex: 0, kind: "v3-test", amount: 2_000_000n, tranches: 1, feeRate: 2, withdrawFeeRate: 2 }); } catch (e) { m3 = e.message; }
+ok(!!m3, "v3 test vaults are refused on mainnet");
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

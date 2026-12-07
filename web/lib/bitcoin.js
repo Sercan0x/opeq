@@ -139,7 +139,7 @@ export function outputScript(addr, net) {
 }
 
 export function outputVbytes(script) {
-  return 8 + 1 + script.length;
+  return 8 + (script.length < 253 ? 1 : script.length <= 0xffff ? 3 : 5) + script.length;
 }
 
 export async function bip39Seed(words, passphrase = "") {

@@ -1,5 +1,8 @@
 import * as QVa from "./lib/qvault.js";
 import { V4Gpu } from "./lib/qv4gpu.js";
+import { V3Gpu } from "./lib/qv3gpu.js";
+import * as Q3 from "./lib/qv3.js";
+import { Slipstream } from "./lib/bitcoin.js";
 import * as Q4 from "./lib/qv4.js";
 import * as L from "./lib/legacy.js";
 import { txid as txidOf } from "./lib/quantum.js";
@@ -9,8 +12,10 @@ const $ = (id) => document.getElementById(id);
 const NETNAME = NET.mainnet ? "main" : "signet";
 const EXPLORER = NET.mainnet ? "https://mempool.space" : "https://mempool.space/signet";
 const EXPECTED = { "v4-88": 2 ** 42.6, "v4-96": 2 ** 50.6, "v4-test": 2 ** 22, "v4-unit": 2 ** 14 };
-const LABEL = { "v4-88": "88-bit", "v4-96": "96-bit", "v4-test": "test level", "v4-unit": "unit test" };
-const SHORT = { "v4-88": "standard, 88-bit", "v4-96": "strong, 96-bit", "v4-test": "test level", "v4-unit": "unit test" };
+const LABEL = { "v4-88": "88-bit", "v4-96": "96-bit", "v4-test": "test level", "v4-unit": "unit test", "v3-124": "124-bit", "v3-132": "132-bit", "v3-140": "140-bit", "v3-test": "test level" };
+const V3_SECONDS = { "v3-124": 60, "v3-132": 80, "v3-140": 14000, "v3-test": 2 };
+const SHORT = { "v4-88": "standard, 88-bit", "v4-96": "strong, 96-bit", "v4-test": "test level", "v4-unit": "unit test", "v3-124": "maximum, 124-bit", "v3-132": "maximum, 132-bit", "v3-140": "maximum, 140-bit", "v3-test": "test level" };
+const isV3 = (kind) => QVa.schemeOf(kind) === "v3";
 const RATE_KEY = "opeq:qv-rate";
 const GO_KEY = "opeq:qv-go";
 const DEFAULT_RATE = 3e8;
@@ -40,7 +45,7 @@ const button = (cls, text, fn) => { const b = el("button", cls, text); b.type = 
 const act = (fn) => () => ui.guard("bt-qv-err", "bt-qv-ok", fn);
 
 function solveTime(kind, parts) {
-  const sec = (EXPECTED[kind] * parts) / rateOf();
+  const sec = isV3(kind) ? (V3_SECONDS[kind] * parts * DEFAULT_RATE) / rateOf() : (EXPECTED[kind] * parts) / rateOf();
   return `${dur(sec)} ${measured() ? "on this computer" : "on a typical laptop graphics card"}`;
 }
 
@@ -48,7 +53,7 @@ function estimate() {
   const e = $("bt-qv-est");
   if (!e) return;
   const kind = $("bt-qv-level").value, parts = Number($("bt-qv-n").value);
-  e.textContent = `Solving takes about ${solveTime(kind, parts)}, on average. Keep this tab open while it runs; you can pause and resume.`;
+  e.textContent = `Solving takes about ${solveTime(kind, parts)}, on average. Keep this tab open while it runs; you can pause and resume.` + (isV3(kind) ? " Maximum levels are not relayed by normal Bitcoin nodes: the lock and every withdrawal go straight to a mining pool's public service (MARA Slipstream), and confirm when that pool mines a block, often within a few hours. Their network fees are much higher, about 12 KB of transaction per part." : "");
 }
 
 function stepper(stage) {
@@ -178,6 +183,7 @@ async function prepareFlow() {
     ["Security", SHORT[kind]],
     ["Solving", `about ${solveTime(kind, tranches)}`],
   ];
+  if (isV3(kind)) rows.push(["Sent through", "MARA Slipstream, a mining pool's public service, because normal nodes do not relay these transactions"]);
   const notes = [
     { text: "Your bitcoin will be locked behind hash puzzles instead of a key. This computer solves the way out of every part first, then seals it under your words. Taking a part out later is instant." },
     { text: "Nothing moves until you press Lock coins at the end. Until then the coins are only held aside, and you can cancel." },
@@ -198,7 +204,9 @@ async function solveLoop(txid) {
   const s = ui.session();
   let rec = records().find((r) => r.txid === txid);
   if (!rec || rec.status !== "solving") return;
-  if (!gpu) gpu = await V4Gpu.create();
+  const v3 = isV3(rec.kind);
+  if (gpu && (gpu instanceof V3Gpu) !== v3) gpu = null;
+  if (!gpu) gpu = v3 ? await V3Gpu.create() : await V4Gpu.create();
   const info = gpu.adapter.info || {};
   const name = `${info.vendor || ""} ${info.architecture || info.description || ""}`.trim() || "this graphics card";
   live.gpu = /intel/i.test(info.vendor || "") ? `Using ${name}. If this computer also has an NVIDIA or AMD card, set this browser to "High performance" in Windows Settings, System, Display, Graphics, then restart the browser; it is many times faster.` : `Using ${name}.`;
@@ -210,14 +218,21 @@ async function solveLoop(txid) {
     for (const step of rec.steps) {
       if (rec.solved[step.k]) continue;
       const b = QVa.vaultFor(s.master, rec.firstIndex + step.k, rec.kind);
-      gpu.load(b, QVa.template(rec, step.k), BigInt(step.amount));
+      if (v3) gpu.load(b, QVa.template(rec, step.k));
+      else gpu.load(b, QVa.template(rec, step.k), BigInt(step.amount));
       const start = (rec.progress && rec.progress[step.k]) || 0;
       const before = Object.keys(rec.solved).length;
       let last = Date.now();
       const sol = await gpu.solve({
         startNonce: start,
         shouldStop: () => stop,
-        onProgress: (p) => {
+        onProgress: v3 ? (p) => {
+          live.pct = Math.min(99, ((before + Math.min(0.95, (p.stage + 1) / 5)) / n) * 100);
+          live.text = `Solving part ${step.k + 1} of ${n}, step ${p.stage + 1} of 4, ${(p.rate / 1e6).toFixed(0)} M tries per second.`;
+          const bar = $("bt-qv-bar"); if (bar) bar.style.width = `${live.pct.toFixed(1)}%`;
+          say("bt-qv-status", live.text);
+          if (Date.now() - last > 15000) { last = Date.now(); rec.progress = { ...(rec.progress || {}), [step.k]: p.nonce }; saveRec(rec); }
+        } : (p) => {
           const tried = start + p.tried;
           const after = n - before - 1;
           const left = (Math.max(0, exp - tried) + exp * after) / p.rate;
@@ -230,7 +245,7 @@ async function solveLoop(txid) {
         },
       });
       if (!sol) return;
-      const tx = Q4.witness(b, sol);
+      const tx = v3 ? Q3.witness(b, sol) : Q4.witness(b, sol);
       QVa.check(rec, s.master, step.k, tx);
       rec = records().find((r) => r.txid === txid);
       rec.solved[step.k] = QVa.hexOf(tx);
@@ -268,10 +283,10 @@ async function fundFlow(txid) {
   const wallet = await btc.ready();
   wallet.reserved = new Set([...reserved()].filter((o) => !rec.inputs.some((i) => `${i.txid}:${i.vout}` === o)));
   const plan = await QVa.fundingPlan(wallet, rec);
-  if (!(await ui.ask({ tag: tagFor(), title: `Lock ${btc.fmt(plan.send)} BTC in the vault`, rows: [["Lock fee", `${btc.fmt(plan.fee)} BTC`], ["Parts ready", String(rec.steps.length)]], notes: [{ text: "This sends a normal transaction. After it, your bitcoin can only leave through the solved parts." }] }, "Lock coins"))) { wallet.reserved = reserved(); return; }
+  if (!(await ui.ask({ tag: tagFor(), title: `Lock ${btc.fmt(plan.send)} BTC in the vault`, rows: [["Lock fee", `${btc.fmt(plan.fee)} BTC`], ["Parts ready", String(rec.steps.length)]], notes: [{ text: isV3(rec.kind) ? "This goes straight to MARA Slipstream, a mining pool's public service, because normal nodes do not relay it. It confirms when that pool mines a block, often within a few hours. After it, your bitcoin can only leave through the solved parts." : "This sends a normal transaction. After it, your bitcoin can only leave through the solved parts." }] }, "Lock coins"))) { wallet.reserved = reserved(); return; }
   const tx = wallet.sign(plan);
   if (tx.txid !== rec.txid) throw new Error("the signed funding differs from the solved one; nothing was sent");
-  await wallet.broadcast(tx, { private: false });
+  await wallet.broadcast(tx, { private: isV3(rec.kind) });
   rec.status = "funded"; rec.fundedAt = Date.now(); rec.withdrawn = {};
   saveRec(rec);
   wallet.reserved = reserved();
@@ -288,10 +303,14 @@ async function withdrawFlow(txid, k) {
   const back = await QVa.open(rec.kit, s.master);
   const w = back.withdrawals[k];
   const st = rec.steps[k];
-  if (!(await ui.ask({ tag: tagFor(), title: `Take out part ${k + 1}, ${btc.fmt(BigInt(st.slice))} BTC`, rows: [["To your address", st.hot, true], ["Fee already inside", `${btc.fmt(BigInt(st.fee))} BTC`]], notes: [{ text: "This part was solved and sealed at setup, so nothing is computed now." }] }, "Take out"))) return;
+  if (!(await ui.ask({ tag: tagFor(), title: `Take out part ${k + 1}, ${btc.fmt(BigInt(st.slice))} BTC`, rows: [["To your address", st.hot, true], ["Fee already inside", `${btc.fmt(BigInt(st.fee))} BTC`]], notes: [{ text: isV3(rec.kind) ? "This part was solved and sealed at setup, so nothing is computed now. It goes straight to MARA Slipstream and confirms when that pool mines a block, often within a few hours." : "This part was solved and sealed at setup, so nothing is computed now." }] }, "Take out"))) return;
   const wallet = await btc.ready();
-  const id = await wallet.api.broadcast(w.hex);
-  if (id !== w.txid) throw new Error("the network service reported a different transaction id");
+  let id = w.txid;
+  if (isV3(rec.kind)) await new Slipstream().submit(w.hex, w.txid);
+  else {
+    id = await wallet.api.broadcast(w.hex);
+    if (id !== w.txid) throw new Error("the network service reported a different transaction id");
+  }
   rec.withdrawn = { ...(rec.withdrawn || {}), [k]: Date.now() };
   rec.sent = { ...(rec.sent || {}), [k]: id };
   saveRec(rec);
@@ -309,6 +328,7 @@ export function init(u, b) {
   if (!$("bt-qv")) return;
   setTimeout(() => goVault(false), 0);
   const level = $("bt-qv-level");
+  if (NET.mainnet) for (const [v, t] of [["v3-124", "Maximum, 124-bit (sent to a miner directly)"], ["v3-132", "Maximum, 132-bit (sent to a miner directly)"], ["v3-140", "Maximum, 140-bit (sent to a miner directly)"]]) { const o = el("option", null, t); o.value = v; level.append(o); }
   if (!NET.mainnet) { const o = el("option", null, "Test level, minutes (test network only)"); o.value = "v4-test"; level.append(o); }
   $("bt-qv-go").addEventListener("click", act(prepareFlow));
   $("bt-qv-new").addEventListener("click", () => { formOpen = true; paint(); $("bt-qv-amt").focus(); });
