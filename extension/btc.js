@@ -117,6 +117,7 @@ export async function open() {
       w.sync();
       w.reserved = QVU.reserved();
       wallet = w; vault = s.id;
+      QVU.paint();
     } finally { hide("bt-load", true); }
     await refresh();
   })();
