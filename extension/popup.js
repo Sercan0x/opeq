@@ -10,11 +10,16 @@ function panel(open) {
 $("p-wallets").addEventListener("click", () => panel($("p-panel").classList.contains("hidden")));
 $("p-expand").addEventListener("click", async () => {
   const url = chrome.runtime.getURL("app.html");
-  const open = await chrome.runtime.getContexts({ contextTypes: ["TAB"], documentUrls: [url] });
-  if (open.length) {
-    await chrome.tabs.update(open[0].tabId, { active: true });
-    await chrome.windows.update(open[0].windowId, { focused: true });
-  } else await chrome.tabs.create({ url });
+  let moved = false;
+  try {
+    const open = (await chrome.runtime.getContexts({ contextTypes: ["TAB"] })).filter((c) => (c.documentUrl || "").startsWith(url) && c.tabId >= 0);
+    if (open.length) {
+      await chrome.tabs.update(open[0].tabId, { active: true });
+      if (open[0].windowId >= 0) await chrome.windows.update(open[0].windowId, { focused: true });
+      moved = true;
+    }
+  } catch {}
+  if (!moved) await chrome.tabs.create({ url });
   window.close();
 });
 for (const b of document.querySelectorAll("[data-proxy]")) b.addEventListener("click", () => $(b.dataset.proxy).click());
