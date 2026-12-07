@@ -12,6 +12,7 @@ const EXPECTED = { "v4-88": 2 ** 42.6, "v4-96": 2 ** 50.6, "v4-test": 2 ** 22, "
 const LABEL = { "v4-88": "88-bit", "v4-96": "96-bit", "v4-test": "test level", "v4-unit": "unit test" };
 const SHORT = { "v4-88": "standard, 88-bit", "v4-96": "strong, 96-bit", "v4-test": "test level", "v4-unit": "unit test" };
 const RATE_KEY = "opeq:qv-rate";
+const GO_KEY = "opeq:qv-go";
 const DEFAULT_RATE = 9e7;
 let ui = null, btc = null, gpu = null, running = null, stop = false, formOpen = false;
 const live = { gpu: "", text: "", pct: 0 };
@@ -121,7 +122,8 @@ async function openVaultTab() {
   try {
     const open = (await chrome.runtime.getContexts({ contextTypes: ["TAB"] })).filter((c) => (c.documentUrl || "").startsWith(url) && c.tabId >= 0);
     if (open.length) {
-      await chrome.tabs.update(open[0].tabId, { active: true, url: `${url}#qvault` });
+      try { localStorage.setItem(GO_KEY, String(Date.now())); } catch {}
+      await chrome.tabs.update(open[0].tabId, { active: true });
       if (open[0].windowId >= 0) await chrome.windows.update(open[0].windowId, { focused: true });
       moved = true;
     }
@@ -130,9 +132,9 @@ async function openVaultTab() {
   window.close();
 }
 
-function goVault() {
-  if (location.hash !== "#qvault") return;
-  history.replaceState(null, "", location.pathname);
+function goVault(force) {
+  if (!force && location.hash !== "#qvault") return;
+  if (location.hash === "#qvault") history.replaceState(null, "", location.pathname);
   const li = document.querySelector('#chain-menu li[data-v="btc"]');
   if (li && li.getAttribute("aria-selected") !== "true") li.click();
   let n = 0;
@@ -300,13 +302,15 @@ export function init(u, b) {
   ui = u; btc = b;
   if ($("bt-qv-open")) $("bt-qv-open").addEventListener("click", () => { openVaultTab().catch(() => {}); });
   if (!$("bt-qv")) return;
-  window.addEventListener("hashchange", goVault);
-  setTimeout(goVault, 0);
+  setTimeout(() => goVault(false), 0);
   const level = $("bt-qv-level");
   if (!NET.mainnet) { const o = el("option", null, "Test level, minutes (test network only)"); o.value = "v4-test"; level.append(o); }
   $("bt-qv-go").addEventListener("click", act(prepareFlow));
   $("bt-qv-new").addEventListener("click", () => { formOpen = true; paint(); $("bt-qv-amt").focus(); });
   $("bt-qv-close").addEventListener("click", () => { formOpen = false; paint(); });
   for (const id of ["bt-qv-n", "bt-qv-level"]) $(id).addEventListener("change", estimate);
-  window.addEventListener("storage", (e) => { if (e.key && e.key.startsWith("opeq:btc-qvaults:")) paint(); });
+  window.addEventListener("storage", (e) => {
+    if (e.key === GO_KEY) goVault(true);
+    else if (e.key && e.key.startsWith("opeq:btc-qvaults:")) paint();
+  });
 }
