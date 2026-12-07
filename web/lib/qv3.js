@@ -1,7 +1,7 @@
 import { sha256 } from "./sha256.js";
 import { sha1 } from "./sha1.js";
 import { ripemd160 } from "./bitcoin.js";
-import { legacySighash, findAndDelete } from "./legacy.js";
+import { legacySighash, findAndDelete, removeCodeSeparators, serializeLegacy } from "./legacy.js";
 import { N, G, inv, twoMul, affine, liftX, bytes32, big, recover, compress } from "./ecverify.js";
 import { pushOf, numEncode } from "./script.js";
 
@@ -15,7 +15,7 @@ export const KAPPA = (N + 1n) / 2n;
 export const RPOINT = affine(twoMul(KAPPA, G, 0n, G));
 export const R = md(RPOINT[0]);
 
-export const OPS = { DEPTH: 0x74, EQUALVERIFY: 0x88, DUP: 0x76, HASH160: 0xa9, CHECKSIG: 0xac, CHECKSIGVERIFY: 0xad, CHECKMULTISIGVERIFY: 0xaf, CODESEPARATOR: 0xab, PICK: 0x79, ROLL: 0x7a, MIN: 0xa3, SIZE: 0x82, SHA1: 0xa7, SHA256: 0xa8, RIPEMD160: 0xa6 };
+export const OPS = { TWODUP: 0x6e, SWAP: 0x7c, ROT: 0x7b, DEPTH: 0x74, EQUALVERIFY: 0x88, DUP: 0x76, HASH160: 0xa9, CHECKSIG: 0xac, CHECKSIGVERIFY: 0xad, CHECKMULTISIGVERIFY: 0xaf, CODESEPARATOR: 0xab, PICK: 0x79, ROLL: 0x7a, MIN: 0xa3, SIZE: 0x82, SHA1: 0xa7, SHA256: 0xa8, RIPEMD160: 0xa6 };
 
 export const TEST_LEVEL = Object.freeze({ D: [60, 60, 60, 60], t: [3, 3, 3], K: 60, N: [6, 6, 6, 6] });
 
@@ -75,7 +75,7 @@ class Asm {
   constructor(witness) { this.st = witness.slice(); this.parts = []; this.ops = 0; this.marks = []; }
   depth(label) { const i = this.st.lastIndexOf(label); if (i < 0) throw new Error(`no ${label} on the stack`); return this.st.length - 1 - i; }
   bytes(b) { this.parts.push(b); }
-  op(code, pops, push = []) { this.bytes(Uint8Array.of(code)); if (code > 0x60) this.ops++; for (let k = 0; k < pops; k++) this.st.pop(); this.st.push(...push); }
+  op(code, pops, push = [], keys = 0) { this.bytes(Uint8Array.of(code)); if (code > 0x60) this.ops += 1 + keys; for (let k = 0; k < pops; k++) this.st.pop(); this.st.push(...push); }
   num(n) { this.bytes(n === 0 ? Uint8Array.of(0) : n >= 1 && n <= 16 ? Uint8Array.of(0x50 + n) : pushOf(numEncode(BigInt(n)))); this.st.push("#"); }
   data(b, label) { this.bytes(pushOf(b)); this.st.push(label); }
   roll(label) { const d = this.depth(label); this.num(d); this.st.pop(); this.op(OPS.ROLL, 0); this.st.splice(this.st.length - 1 - d, 1); this.st.push(label); }
@@ -93,7 +93,7 @@ function layout(params) {
     for (let k = 0; k < t[i - 1]; k++) W.push(`X${i}.${k}`);
     W.push(`I${i}`, `S${i}`, `T${i}`, `A${i}`, `B${i}`);
   }
-  W.push("I0", "S0", "T0", "A0", "B0", "cosig");
+  W.push("I0", "T0", "B0", "S0", "A0", "cosig");
   return W;
 }
 
@@ -102,12 +102,17 @@ function program(asm, params, pub, lists, aux, concrete) {
   const W = asm.st.length;
   asm.op(OPS.DEPTH, 0, ["#"]); asm.num(W); asm.op(OPS.EQUALVERIFY, 2);
   asm.data(pub, "pub"); asm.op(OPS.CHECKSIGVERIFY, 2);
-  asm.pick("S0"); asm.pick("A0"); asm.op(OPS.CHECKSIGVERIFY, 2);
+  const top = (...want) => { const got = asm.st.slice(-want.length); if (got.join() !== want.join()) throw new Error(`stack model: expected ${want} got ${got}`); };
+  top("T0", "B0", "S0", "A0");
+  asm.op(OPS.TWODUP, 0, ["S0'", "A0'"]); asm.op(OPS.CHECKSIGVERIFY, 2);
   asm.pick("T0"); asm.op(OPS.SIZE, 0, ["#"]); asm.num(D[0]); asm.op(OPS.EQUALVERIFY, 2);
   asm.pick("B0"); asm.op(OPS.CHECKSIGVERIFY, 2);
   asm.sep();
-  asm.pick("S0"); asm.roll("B0"); asm.op(OPS.CHECKSIGVERIFY, 2);
-  asm.roll("T0"); asm.roll("A0"); asm.op(OPS.CHECKSIGVERIFY, 2);
+  asm.roll("T0"); top("B0", "S0", "A0", "T0");
+  asm.op(OPS.SWAP, 2, ["T0", "A0"]); asm.op(OPS.CHECKSIGVERIFY, 2);
+  top("B0", "S0");
+  asm.op(OPS.DUP, 0, ["S0'"]); asm.op(OPS.ROT, 3, ["S0", "S0'", "B0"]); asm.op(OPS.CHECKSIGVERIFY, 2);
+  top("S0");
   const gate = (i) => {
     lists[i].forEach((c, j) => asm.data(c, `L${i}.${j}`));
     asm.roll(`I${i}`); asm.num(Ns[i] - 1); asm.op(OPS.MIN, 2, ["#"]);
@@ -117,11 +122,11 @@ function program(asm, params, pub, lists, aux, concrete) {
     asm.op(OPS.SHA1, 1, ["#"]); asm.op(OPS.EQUALVERIFY, 2);
   };
   gate(0);
+  for (let i = 1; i <= 3; i++) gate(i);
   asm.bytes(Uint8Array.of(0x51)); asm.st.push("floor");
   aux.forEach(({ J, C }, e) => { asm.data(J, `J${e}`); asm.data(C, `E${e}`); });
   const openOps = [[OPS.SHA256, OPS.HASH160], [OPS.HASH160], [OPS.RIPEMD160]];
   for (let i = 1; i <= 3; i++) {
-    gate(i);
     asm.num(0); asm.pick(`S${i}`, `sig${i}`);
     for (let k = 0; k < t[i - 1]; k++) {
       asm.roll(`X${i}.${k}`);
@@ -140,7 +145,7 @@ function program(asm, params, pub, lists, aux, concrete) {
     for (let k = 0; k < t[i - 1]; k++) asm.roll(`P${i}.${k}`);
     asm.pick(`B${i}`);
     asm.num(t[i - 1] + 2);
-    asm.op(OPS.CHECKMULTISIGVERIFY, 2 * (t[i - 1] + 2) + 3);
+    asm.op(OPS.CHECKMULTISIGVERIFY, 2 * (t[i - 1] + 2) + 3, [], t[i - 1] + 2);
   }
   for (let i = 1; i <= 3; i++) {
     asm.sep();
@@ -301,4 +306,55 @@ function cosign(z, priv) {
   let s = md(inv(k, N) * (z + r * priv));
   if (s > N / 2n) s = N - s;
   return der(r, s);
+}
+
+const u32le = (v) => Uint8Array.of(v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255);
+
+function splitPreimage(tx, code) {
+  const body = serializeLegacy({ ...tx, ins: [{ ...tx.ins[0], scriptSig: code }] });
+  const head = 4 + 1 + 36 + pushOf(code).length - code.length;
+  const prefix = body.subarray(0, head + code.length);
+  const tail = cat(body.subarray(head + code.length), u32le(1));
+  return { prefix, tail };
+}
+
+const scalarHex = (list) => list.map((s) => hex(bytes32(s))).join(" ");
+
+export function job0(b, tpl, nstart, ncount) {
+  const cx = contexts(b);
+  const t0 = withNonce(tpl, 0);
+  const full = splitPreimage(t0, removeCodeSeparators(cx.full));
+  const V = splitPreimage(t0, removeCodeSeparators(cx.V));
+  return `S0 ${b.params.D[0]} ${b.sec.lists[0].length} ${scalarHex(b.sec.lists[0])} ${hex(full.prefix)} ${hex(V.prefix)} ${hex(full.tail)} 0 ${full.tail.length - 8} ${nstart} ${ncount}`;
+}
+
+export function jobI(b, tx, i, used) {
+  const cx = contexts(b);
+  const t = b.params.t[i - 1];
+  const V = removeCodeSeparators(cx.V);
+  const first = cat(pushOf(b.aux[0].J), pushOf(b.aux[0].C));
+  let at = -1;
+  for (let p = 0; p + first.length <= V.length && at < 0; p++) { let m = true; for (let k = 0; k < first.length; k++) if (V[p + k] !== first[k]) { m = false; break; } if (m) at = p; }
+  if (at < 0) throw new Error("aux table not found");
+  const K = b.params.K, end = at + 31 * K;
+  const shortLen = V.length - 10 * t;
+  const { prefix, tail } = splitPreimage(tx, new Uint8Array(shortLen));
+  const H = prefix.subarray(0, prefix.length - shortLen);
+  const pool = Array.from({ length: K }, (_, e) => e).filter((e) => !used.has(e));
+  return `SI ${b.params.D[i]} ${b.sec.lists[i].length} ${scalarHex(b.sec.lists[i])} ${hex(bytes32(digest0(b, tx, i, cx)))} ${hex(H)} ${hex(V.subarray(0, at))} ${hex(V.subarray(at, end))} ${hex(V.subarray(end))} ${hex(tail)} ${t} ${pool.length} ${pool.join(" ")}`;
+}
+
+export function fromPicks(b, tpl, nonce, picks) {
+  const cx = contexts(b);
+  const tx = withNonce(tpl, nonce);
+  const { z1, z0 } = digests0(b, tx, cx);
+  const h0 = hit(b.sec.lists[0], z0, z1, b.params.D[0]);
+  if (!h0) throw new Error("the nonce does not solve component 0");
+  const comps = picks.map((X, k) => {
+    const i = k + 1, z1i = digest1(b, tx, X, cx), z0i = digest0(b, tx, i, cx);
+    const h = hit(b.sec.lists[i], z0i, z1i, b.params.D[i]);
+    if (!h) throw new Error(`the subset does not solve component ${i}`);
+    return { ...h, X, z1: z1i, z0: z0i };
+  });
+  return { nonce, tx, c0: { ...h0, z1, z0 }, comps };
 }
