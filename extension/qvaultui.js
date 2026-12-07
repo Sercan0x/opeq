@@ -302,7 +302,10 @@ async function withdrawFlow(txid, k) {
 
 export function init(u, b) {
   ui = u; btc = b;
-  if ($("bt-qv-open")) $("bt-qv-open").addEventListener("click", () => { openVaultTab().catch(() => {}); });
+  if ($("bt-qv-open")) {
+    if (location.protocol !== "chrome-extension:") $("bt-qv-open").remove();
+    else $("bt-qv-open").addEventListener("click", () => { openVaultTab().catch(() => {}); });
+  }
   if (!$("bt-qv")) return;
   setTimeout(() => goVault(false), 0);
   const level = $("bt-qv-level");
