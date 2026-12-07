@@ -1495,6 +1495,8 @@ async function init() {
         current = s.id;
         remember(current);
         await showWallet();
+        const m = $("mount");
+        if (m) m.remove();
         return;
       } catch { await keep.clear(); }
     } else await keep.clear();
