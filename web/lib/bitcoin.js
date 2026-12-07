@@ -290,6 +290,7 @@ export class Esplora {
       let r = null;
       try { r = await fetch(this.base + path, { redirect: "error", signal: AbortSignal.timeout(15000) }); } catch { r = null; }
       if (r && r.ok) return r;
+      if (r && r.status === 429) this.hit = Date.now();
       if (r && r.status !== 429 && r.status < 500) { const e = new Error(`the Bitcoin network service answered ${r.status}`); e.status = r.status; throw e; }
       last = r ? `the Bitcoin network service answered ${r.status}` : last;
       await new Promise((res) => setTimeout(res, 800 * (attempt + 1)));
@@ -351,8 +352,10 @@ export class Esplora {
 export class Network {
   constructor(bases, pace = 300) {
     this.list = bases.map((b) => (typeof b === "string" ? new Esplora(b, 0) : b));
-    this.pace = pace;
+    this.paceBase = pace;
   }
+  get pace() { return this.paceBase && this.list.some((e) => Date.now() - (e.hit || 0) < 120000) ? Math.max(this.paceBase, 1500) : this.paceBase; }
+  set pace(v) { this.paceBase = v; }
   async each(fn) {
     const r = await Promise.allSettled(this.list.map(fn));
     return r.map((x) => (x.status === "fulfilled" ? { ok: true, value: x.value } : { ok: false, error: x.reason }));

@@ -359,7 +359,7 @@ function rekeyWarn(left) {
 async function guard(errId, okId, fn) {
   if (busy) return;
   busy = true;
-  const buttons = document.querySelectorAll(".rig button, .pmain button, #p-panel button");
+  const buttons = [...document.querySelectorAll(".rig button, .pmain button, #p-panel button")].filter((b) => !b.closest("#p-sheet, #p-back"));
   buttons.forEach((b) => (b.disabled = true));
   if (errId) $(errId).textContent = "";
   if (okId) $(okId).textContent = "";
