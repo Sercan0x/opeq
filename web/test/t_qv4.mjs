@@ -1,5 +1,6 @@
 import * as Q4 from "../lib/qv4.js";
 import * as S from "../lib/script.js";
+import { numEncode } from "../lib/script.js";
 import { sha256 } from "../lib/sha256.js";
 
 let pass = 0, fail = 0;
@@ -27,5 +28,20 @@ let sw = true; try { sw = !run(Q4.witness(b, swapped)).ok; } catch { sw = true; 
 ok(sw, "two positions swapped: refused");
 const extra = { ...tx, ins: [{ ...tx.ins[0], witness: [new Uint8Array(0), ...tx.ins[0].witness] }] };
 ok(!run(extra).ok, "an extra witness item is refused");
+const base = tx.ins[0].witness.slice(0, -1), script = tx.ins[0].witness.at(-1);
+const idxPos = b.witnessLabels.map((l, i) => (/^I\d/.test(l) ? i : -1)).filter((i) => i >= 0);
+let seed = 99; const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed % n; };
+let tried = 0, wrong = 0;
+for (let it = 0; it < 700; it++) {
+  const w = base.map((x) => x.slice()), k = it % 5;
+  if (k === 0) { const p = idxPos[rnd(idxPos.length)]; const v = numEncode(BigInt(rnd(400))); if (v.join() === w[p].join()) continue; w[p] = v; }
+  else if (k === 1) { const i = rnd(w.length), j = rnd(w.length); if (w[i].join() === w[j].join()) continue; [w[i], w[j]] = [w[j], w[i]]; }
+  else if (k === 2) w.splice(rnd(w.length), 1);
+  else if (k === 3) w.splice(rnd(w.length + 1), 0, base[rnd(base.length)].slice());
+  else { const i = rnd(w.length); if (!w[i].length) continue; w[i][rnd(w[i].length)] ^= 1 << rnd(8); }
+  tried++;
+  if (run({ ...tx, ins: [{ ...tx.ins[0], witness: [...w, script] }] }).ok) wrong++;
+}
+ok(wrong === 0, `${tried} mutated witnesses (indices anywhere up to depth 400, swaps, deletions, insertions, bit flips): ${wrong} accepted`);
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
