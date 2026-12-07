@@ -415,7 +415,7 @@ function bind() {
   const tryOpen = () => {
     if (picked === "sol" || !ui.session() || $("v-wallet").classList.contains("hidden")) return;
     if (ui.busy()) { setTimeout(tryOpen, 400); return; }
-    if (btcOn()) ui.guard("b-err", null, BTC.open);
+    if (btcOn()) ui.guard("bt-err", null, BTC.open);
     else ui.guard("e-err", null, open);
   };
   const close = (focus) => { hide("chain-menu", true); btn.setAttribute("aria-expanded", "false"); document.removeEventListener("pointerdown", outside, true); if (focus) btn.focus(); };
