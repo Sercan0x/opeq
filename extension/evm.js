@@ -437,7 +437,6 @@ function bind() {
   };
   btn.addEventListener("click", () => {
     if (!menu.classList.contains("hidden")) { close(true); return; }
-    if (ui.busy()) return;
     hide("chain-menu", false);
     btn.setAttribute("aria-expanded", "true");
     document.addEventListener("pointerdown", outside, true);
