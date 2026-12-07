@@ -23,7 +23,19 @@ const isV4 = (v) => v.scheme === "v4";
 const v4params = (v) => (v.test ? Q4.TEST_LEVEL : Q4.LEVELS[v.level]);
 const v4vault = (v, k) => Q4.build(QV.vaultSeed(v.master, v.first + k), v4params(v));
 const txHex = (v, tx) => (isV4(v) ? L.hex(L.serializeWitness(tx)) : QV.rawHex(tx));
-const checkV4 = (b, tx, amount) => { const r = S.verifyScript(new Uint8Array(0), Q4.p2wsh(b), S.CONSENSUS | S.F.WITNESS_PUBKEYTYPE | S.F.NULLFAIL, { tx, index: 0, amount, witness: tx.ins[0].witness }); if (!r.ok) fail(`a solved withdrawal fails Bitcoin's rules (${r.error}); do not fund this vault`); };
+const checkV4 = (b, tx, amount) => { const r = S.verifyScript(new Uint8Array(0), Q4.p2wsh(b), S.CONSENSUS | S.F.WITNESS_PUBKEYTYPE | S.F.NULLFAIL | S.F.STRICTENC | S.F.LOW_S | S.F.MINIMALDATA | S.F.CLEANSTACK, { tx, index: 0, amount, witness: tx.ins[0].witness }); if (!r.ok) fail(`a solved withdrawal fails Bitcoin's consensus or relay rules (${r.error}); do not fund this vault`); if (Q4.vbytes(tx) > Q4.WITHDRAW_VBYTES) fail("a solved withdrawal is larger than the size its fee was planned for"); };
+async function broadcast(hexTx) {
+  let last = "no response";
+  for (const api of NETWORKS.main.api) {
+    try {
+      const r = await fetch(`${api}/tx`, { method: "POST", body: hexTx, redirect: "error", signal: AbortSignal.timeout(20000) });
+      const text = (await r.text()).trim();
+      if (r.ok && /^[0-9a-f]{64}$/.test(text)) return text;
+      last = text.slice(0, 200);
+    } catch (e) { last = e.message; }
+  }
+  fail(`the network refused the transaction: ${last}`);
+}
 const v3params = (v) => (v.test ? Q3.TEST_LEVEL : Q3.LEVELS[v.level]);
 const v3vault = (v, k) => Q3.build(QV.vaultSeed(v.master, v.first + k), v3params(v));
 const vaultScript = (v, k) => (isV4(v) ? Q4.p2wsh(v4vault(v, k)) : isV3(v) ? v3vault(v, k).script : QV.vault(v.master, v.first + k).script);
@@ -342,7 +354,7 @@ async function cmdSolve() {
       tx = Q3.witness(b, solveNative(b, tpl, { bin, threads, log }));
       QV.checkWithdrawal(tx, funding.outs[step.k].script);
     }
-    writeFileSync(join(td, "withdrawal.hex"), txHex(v, tx) + "\n");
+    writePrivate(join(td, "withdrawal.hex"), txHex(v, tx) + "\n");
     console.log(`tranche ${step.k + 1}: solved in ${((Date.now() - t0) / 1000).toFixed(0)} s and checked against the full consensus rules`);
   }
 }
@@ -363,7 +375,7 @@ async function cmdSeal() {
   if (!v.plan) fail("plan the vault first");
   if (existsSync(path("withdrawals.kit.json"))) fail("this vault is already sealed; a second kit is never made");
   const chain = solvedChain(v);
-  const meta = { network: v.network, test: v.test };
+  const meta = { network: v.network, test: v.test, scheme: v.scheme || "v1" };
   const sealed = await QV.sealWithdrawals(v.master, chain, meta);
   const back = await QV.openWithdrawals(v.master, sealed);
   if (back.withdrawals.length !== chain.length || back.withdrawals.some((w, i) => w.hex !== txHex(v, chain[i].tx))) fail("the sealed file did not open back to the same withdrawals");
@@ -389,9 +401,11 @@ async function cmdFund() {
   if (v.network === "main") await checkPrevouts(v);
   if (v.network !== "main" || !has("submit")) {
     console.log(hexTx);
-    console.log(`\nfunding ${v.plan.txid} is ready. It is non-standard, so send it to a miner directly${v.network === "main" ? ": rerun with --submit to send it to MARA Slipstream" : ""}.`);
+    if (isV4(v)) console.log(`\nfunding ${v.plan.txid} is ready. It is a standard transaction: broadcast it from any node or wallet${v.network === "main" ? ", or rerun with --submit" : ""}.`);
+    else console.log(`\nfunding ${v.plan.txid} is ready. It is non-standard, so send it to a miner directly${v.network === "main" ? ": rerun with --submit to send it to MARA Slipstream" : ""}.`);
     return;
   }
+  if (isV4(v)) { await broadcast(hexTx); console.log(`funding ${v.plan.txid} broadcast to the network`); return; }
   await new Slipstream().submit(hexTx, v.plan.txid);
   console.log(`funding ${v.plan.txid} sent to MARA Slipstream`);
 }
@@ -404,13 +418,15 @@ async function cmdWithdraw() {
   if (!Number.isInteger(k) || !w) fail(`tranche must be 1 to ${back.withdrawals.length}`);
   const meta = back.meta || {};
   if (has("submit")) {
-    if (meta.network !== "main" || meta.test !== false) fail("only a sealed mainnet kit can be sent to MARA Slipstream");
+    if (meta.network !== "main" || meta.test !== false) fail("only a sealed mainnet kit can be submitted");
+    if (meta.scheme === "v4") { await broadcast(w.hex); console.log(`withdrawal ${k} (${w.txid}) broadcast to the network`); return; }
     await new Slipstream().submit(w.hex, w.txid);
     console.log(`withdrawal ${k} (${w.txid}) sent to MARA Slipstream`);
     return;
   }
   console.log(w.hex);
-  console.log(`\nwithdrawal ${k}: ${w.txid}, pays ${w.slice} sats on ${meta.network || "an unknown network"}. Non-standard: send it to a miner directly${meta.network === "main" ? " (rerun with --submit for MARA Slipstream)" : ""}.`);
+  if (meta.scheme === "v4") console.log(`\nwithdrawal ${k}: ${w.txid}, pays ${w.slice} sats on ${meta.network}. A standard transaction: broadcast it from any node or wallet${meta.network === "main" ? " (or rerun with --submit)" : ""}. If its fixed fee is too low, add a child transaction from the hot output (CPFP).`);
+  else console.log(`\nwithdrawal ${k}: ${w.txid}, pays ${w.slice} sats on ${meta.network || "an unknown network"}. Non-standard: send it to a miner directly${meta.network === "main" ? " (rerun with --submit for MARA Slipstream)" : ""}.`);
 }
 
 const usage = `usage:

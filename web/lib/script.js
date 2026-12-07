@@ -131,7 +131,7 @@ export function evalScript(stack, script, flags, ctx, trace) {
     if (data && data.length > MAX_PUSH) fail("PUSH_SIZE");
     if (op > 0x60 && ++opCount > MAX_OPS) fail("OP_COUNT");
     if (DISABLED.has(op)) fail("DISABLED_OPCODE");
-    if (op === OP_CODESEPARATOR && (flags & F.CONST_SCRIPTCODE)) fail("OP_CODESEPARATOR");
+    if (op === OP_CODESEPARATOR && (flags & F.CONST_SCRIPTCODE) && ctx.sigversion !== 1) fail("OP_CODESEPARATOR");
     if (exec && op <= 0x4e) {
       if (minimal && !minimalPush(data, op)) fail("MINIMALDATA");
       stack.push(data.slice());
