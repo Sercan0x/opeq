@@ -28,6 +28,7 @@ const evmOn = () => $("v-wallet").classList.contains("evm-mode");
 const walletOpen = () => !$("v-wallet").classList.contains("hidden");
 
 function screen(name, title = "") {
+  if (name !== "bkeys") btcKeys(false);
   body.dataset.screen = name;
   $("p-back").classList.toggle("hidden", name === "home");
   $("p-sheet").classList.toggle("hidden", name !== "menu");
@@ -51,16 +52,16 @@ const btcView = () => !!$("btc-view") && !$("btc-view").classList.contains("hidd
 function btcKeys(on) {
   const card = $("bt-keys");
   if (!card) return;
-  if (on) { card.insertBefore(wordsBox, card.lastElementChild); card.classList.remove("hidden"); card.scrollIntoView({ block: "start" }); }
+  if (on) { card.insertBefore(wordsBox, card.lastElementChild); card.classList.remove("hidden"); }
   else if (wordsBox.parentElement === card) { wordsHome.insertBefore(wordsBox, wordsNext); card.classList.add("hidden"); }
 }
-if ($("bt-keys-done")) $("bt-keys-done").addEventListener("click", () => { if ($("k-hide")) $("k-hide").click(); btcKeys(false); });
+if ($("bt-keys-done")) $("bt-keys-done").addEventListener("click", () => { if ($("k-hide")) $("k-hide").click(); screen("home"); });
 
 const GO = {
   wallets: () => { screen("home"); panel(true); },
   tokens: () => openTab(evmOn() ? "etab-toks" : "tab-tokens", "Tokens"),
   multisig: () => openTab(evmOn() ? "etab-ms" : "tab-vaults", "Multisig"),
-  keys: () => { if (btcView()) { screen("home"); btcKeys(true); return; } btcKeys(false); openTab(evmOn() ? "etab-keys" : "tab-keys", "Keys"); },
+  keys: () => { if (btcView()) { screen("bkeys", "Keys"); btcKeys(true); return; } openTab(evmOn() ? "etab-keys" : "tab-keys", "Keys"); },
   activity: () => { const bus = document.querySelector(".bus"); if (bus) bus.open = true; screen("log", "Activity"); },
   expand: () => $("p-expand").click(),
   lock: () => { screen("home"); $("w-lock").click(); },
