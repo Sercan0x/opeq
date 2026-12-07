@@ -2,6 +2,7 @@ import { BtcWallet, Slipstream, Network, NETWORKS } from "./lib/bitcoin.js";
 import * as TW from "./lib/tripwire.js";
 import * as SEAL from "./lib/seal.js";
 import { NET } from "./net.js";
+import * as QVU from "./qvaultui.js";
 
 const $ = (id) => document.getElementById(id);
 const NETNAME = NET.mainnet ? "main" : "signet";
@@ -113,6 +114,7 @@ export async function open() {
       const w = await BtcWallet.fromMaster(s.master, NETNAME);
       w.store = storeFor(s.id);
       w.sync();
+      w.reserved = QVU.reserved();
       wallet = w; vault = s.id;
     } finally { hide("bt-load", true); }
     await refresh();
@@ -263,6 +265,7 @@ async function refresh() {
   await tripwire(false);
   paintSeals();
   seals();
+  QVU.paint();
 }
 
 async function fresh() {
@@ -383,6 +386,7 @@ export function init(u) {
   $("bt-trip-go").addEventListener("click", () => ui.guard("bt-err", "bt-ok", recheck));
   $("bt-seal-kit").addEventListener("click", () => ui.guard("bt-err", "bt-ok", saveKit));
   $("bt-max").addEventListener("change", () => { $("bt-amt").disabled = $("bt-max").checked; });
+  QVU.init(u, { fmt, parseBtc, ready: async () => { await fresh(); wallet.reserved = QVU.reserved(); return wallet; }, refresh });
   window.addEventListener("storage", (e) => {
     if (e.key === TRIP_KEY) paintTrip();
     if (wallet && wallet.store && e.key === wallet.store.sealKey) paintSeals();

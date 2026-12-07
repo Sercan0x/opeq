@@ -159,6 +159,16 @@
       <label class="chk" id="bt-private-row"><input type="checkbox" id="bt-private" checked> Send privately to a miner (slower, keeps your key hidden until it is mined)</label>
       <div class="row"><button class="btn btn-solid" id="bt-send-go" type="button">Review send</button></div>
     </div>
+    <div class="card" id="bt-qv">
+      <h2 class="silk"><span>PCIE_Q</span><b>quantum vault</b></h2>
+      <p class="hint">Lock bitcoin behind hash puzzles instead of a key, with no soft fork. Every withdrawal is solved on this computer before the coins go in and sealed under your words, so withdrawing later is instant and needs no server. Beta.</p>
+      <div id="bt-qv-list"></div>
+      <div class="hidden" id="bt-qv-run" role="status"><p class="hint" id="bt-qv-gpu"></p><div class="progress"><div id="bt-qv-bar"></div></div><p class="hint" id="bt-qv-status"></p><div class="row"><button class="btn btn-quiet btn-sm" id="bt-qv-stop" type="button">Pause</button></div></div>
+      <label class="f" for="bt-qv-amt">Amount in BTC</label><input type="text" id="bt-qv-amt" inputmode="decimal" autocomplete="off" placeholder="0.01">
+      <label class="f" for="bt-qv-n">Withdrawals</label><select id="bt-qv-n"><option>1</option><option selected>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option></select>
+      <label class="f" for="bt-qv-level">Security</label><select id="bt-qv-level"><option value="v4-88" selected>88-bit, solved on this computer in hours</option><option value="v4-96">96-bit, needs days of graphics card time</option></select>
+      <div class="row"><button class="btn btn-solid" id="bt-qv-go" type="button">Prepare vault</button></div>
+    </div>
     <div class="card" id="bt-recv">
       <p class="hint">Each address receives once and is emptied in one spend. Change always goes to a new address, so no coin waits behind a public key. A quantum computer has nothing to aim at while your bitcoin sits still. This hides your keys; it is not post-quantum cryptography, which Bitcoin does not support yet.</p>
       <p class="hint" id="bt-trip-ok"></p>

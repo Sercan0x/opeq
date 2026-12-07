@@ -210,3 +210,7 @@ body[data-mode="popup"] #e-dock .card { padding: 4px 14px 14px; }
 
 .chk { display: flex; gap: 8px; align-items: flex-start; margin: 10px 0 0; font-size: 13px; line-height: 1.4; color: var(--muted); cursor: pointer; }
 .chk input { margin: 2px 0 0; accent-color: #f7931a; }
+#bt-qv select { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid #2e3c50; background: #141d29; color: #fff; font: 500 14px var(--sans); }
+.qv-item { border-top: 1px solid #1f2a38; padding: 10px 0; }
+.qv-item .row { flex-wrap: wrap; gap: 8px; }
+#bt-qv-run { margin: 8px 0 12px; }

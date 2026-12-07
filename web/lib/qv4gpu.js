@@ -2,6 +2,7 @@ import { Sha256 } from "./sha256.js";
 import { segwitPreimage } from "./legacy.js";
 import { N, bytes32 } from "./ecverify.js";
 import * as Q4 from "./qv4.js";
+import WGSL from "./qv4wgsl.js";
 
 const SEQ = 536870912;
 const CHUNK = 4194304;
@@ -9,7 +10,7 @@ const words = (b) => { const o = new Uint32Array(b.length / 4); for (let i = 0; 
 const pow2 = (k) => { const o = new Uint32Array(8); o[7 - Math.floor(k / 32)] = (1 << (k % 32)) >>> 0; return o; };
 
 export class V4Gpu {
-  static async create(wgsl) {
+  static async create(wgsl = WGSL) {
     if (typeof navigator === "undefined" || !navigator.gpu) throw new Error("this browser has no WebGPU");
     const adapter = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" });
     if (!adapter) throw new Error("no WebGPU adapter");

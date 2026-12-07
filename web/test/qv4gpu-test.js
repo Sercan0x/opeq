@@ -10,8 +10,7 @@ const log = (m) => { lines.push(m); logEl.textContent = lines.join("\n"); };
 const words = (b) => Array.from({ length: 8 }, (_, i) => ((b[4 * i] << 24) | (b[4 * i + 1] << 16) | (b[4 * i + 2] << 8) | b[4 * i + 3]) >>> 0);
 
 async function main() {
-  const wgsl = await (await fetch("../lib/qv4.wgsl")).text();
-  const gpu = await V4Gpu.create(wgsl);
+  const gpu = await V4Gpu.create();
   const info = gpu.adapter.info || {};
   log(`GPU: ${info.vendor || "?"} ${info.architecture || ""} ${info.description || info.device || ""}`);
   const tpl = { version: 2, locktime: 0, ins: [{ txid: new Uint8Array(32).fill(7), vout: 0, scriptSig: new Uint8Array(0), sequence: 0, witness: [] }], outs: [{ value: 98000n, script: Uint8Array.of(0, 20, ...new Uint8Array(20).fill(3)) }] };
