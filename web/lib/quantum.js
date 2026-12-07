@@ -45,14 +45,15 @@ export function isPayable(sc) {
   return false;
 }
 
-export function plan({ total, tranches, feeRate, hotScripts }) {
+export function plan({ total, tranches, feeRate, hotScripts, withdrawVbytes = WITHDRAW_VBYTES }) {
   if (typeof total !== "bigint" || total <= 0n || total > MAX_MONEY) throw new Error("total must be a positive bigint of satoshis, at most 21 million BTC");
   if (!Number.isInteger(tranches) || tranches < 1 || tranches > MAX_TRANCHES) throw new Error(`tranches must be 1 to ${MAX_TRANCHES}`);
   if (!Array.isArray(hotScripts) || hotScripts.length !== tranches) throw new Error("pass one fresh hot-wallet output script per tranche");
   if (!hotScripts.every(isPayable)) throw new Error("every hot address must be a normal P2WPKH, P2WSH, P2TR, P2PKH or P2SH output script");
   if (new Set(hotScripts.map(hex)).size !== tranches) throw new Error("use a different hot address for every tranche");
   if (!Number.isFinite(feeRate) || feeRate < 1 || feeRate > 500) throw new Error("fee rate must be 1 to 500 sat/vB");
-  const fee = BigInt(Math.ceil(WITHDRAW_VBYTES * feeRate));
+  if (!Number.isInteger(withdrawVbytes) || withdrawVbytes < 100 || withdrawVbytes > 4000) throw new Error("bad withdrawal size");
+  const fee = BigInt(Math.ceil(withdrawVbytes * feeRate));
   const each = total / BigInt(tranches);
   const steps = [];
   for (let k = 0; k < tranches; k++) {
