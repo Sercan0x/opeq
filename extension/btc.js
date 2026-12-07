@@ -116,6 +116,7 @@ export async function open() {
       w.store = storeFor(s.id);
       w.sync();
       w.reserved = QVU.reserved();
+      w.held = QVU.held();
       wallet = w; vault = s.id;
       QVU.paint();
     } finally { hide("bt-load", true); }

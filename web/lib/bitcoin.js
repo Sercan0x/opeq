@@ -480,6 +480,7 @@ export class BtcWallet {
     w.verified = new Map();
     w.pending = [];
     w.revealed = new Set();
+    w.held = new Set();
     w.store = null;
     return w;
   }
@@ -536,7 +537,7 @@ export class BtcWallet {
         const keys = await Promise.all(Array.from({ length: BATCH }, (_, j) => this.key(branch, i + j)));
         const stats = await Promise.all(keys.map((k) => this.api.address(k.address)));
         keys.forEach((k, j) => {
-          const st = stats[j], used = st.funded > 0 || pendingChange.has(k.address) || this.revealed.has(k.address);
+          const st = stats[j], used = st.funded > 0 || pendingChange.has(k.address) || this.revealed.has(k.address) || (this.held && this.held.has(k.address));
           if (empty < GAP[branch]) { empty = used ? 0 : empty + 1; out.push({ branch, index: i + j, address: k.address, funded: st.funded, spent: st.spent, used, coins: [], balance: 0n, incoming: 0n, exposed: false, disputed: false, unavailable: false }); }
         });
         if (progress) progress(out.length);

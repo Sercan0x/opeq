@@ -25,6 +25,7 @@ const saveAll = (list) => { const k = storeKey(); if (k) writeJson(k, list); };
 const saveRec = (rec) => { const list = records(); const i = list.findIndex((r) => r.txid === rec.txid); if (i < 0) list.push(rec); else list[i] = rec; saveAll(list); };
 const nextIndex = () => records().reduce((n, r) => Math.max(n, r.firstIndex + r.steps.length), 0);
 export const reserved = () => QVa.reservedOutpoints(records());
+export const held = () => new Set(records().flatMap((r) => r.steps.map((s) => s.hot)));
 
 const dur = (sec) => (sec < 2 ? "a moment" : sec < 120 ? `${Math.round(sec)} seconds` : sec < 7200 ? `${Math.round(sec / 60)} minutes` : sec < 172800 ? `${(sec / 3600).toFixed(1)} hours` : `${Math.round(sec / 86400)} days`);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
@@ -185,6 +186,7 @@ async function prepareFlow() {
   if (!(await ui.ask({ tag: tagFor(), title: "Set up a quantum vault", rows, notes }, "Set up"))) return;
   saveRec(rec);
   wallet.reserved = reserved();
+  wallet.held = held();
   formOpen = false;
   ui.log(`bitcoin quantum vault set up: ${tranches} parts, locking transaction ${rec.txid} (not sent yet)`, "ok");
   paint();
