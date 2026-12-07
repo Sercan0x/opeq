@@ -232,3 +232,5 @@ body[data-mode="popup"] #e-dock .card { padding: 4px 14px 14px; }
 .qv-sent:hover, .qv-link:hover { text-decoration: underline; }
 .qv-help { margin: 6px 0 0; font-size: 12px; }
 #bt-qv-new { margin: 2px 0 4px; }
+.silk-line .chain-slot:empty { display: none; }
+.silk-line .chain-slot:empty + .tag { margin-left: 0; color: var(--text); letter-spacing: 0.12em; }
