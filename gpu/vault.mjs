@@ -4,6 +4,9 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { cpus } from "node:os";
 import * as Q3 from "../web/lib/qv3.js";
+import * as Q4 from "../web/lib/qv4.js";
+import * as S from "../web/lib/script.js";
+import { solveNativeV4 } from "./qv4run.mjs";
 import { solveNative } from "./qv3run.mjs";
 import * as QV from "../web/lib/quantum.js";
 import * as L from "../web/lib/legacy.js";
@@ -16,10 +19,15 @@ const NETS = ["main", "signet", "regtest"];
 const here = dirname(fileURLToPath(import.meta.url));
 const V3_WITHDRAW_VBYTES = 1800;
 const isV3 = (v) => v.scheme === "v3";
+const isV4 = (v) => v.scheme === "v4";
+const v4params = (v) => (v.test ? Q4.TEST_LEVEL : Q4.LEVELS[v.level]);
+const v4vault = (v, k) => Q4.build(QV.vaultSeed(v.master, v.first + k), v4params(v));
+const txHex = (v, tx) => (isV4(v) ? L.hex(L.serializeWitness(tx)) : QV.rawHex(tx));
+const checkV4 = (b, tx, amount) => { const r = S.verifyScript(new Uint8Array(0), Q4.p2wsh(b), S.CONSENSUS | S.F.WITNESS_PUBKEYTYPE | S.F.NULLFAIL, { tx, index: 0, amount, witness: tx.ins[0].witness }); if (!r.ok) fail(`a solved withdrawal fails Bitcoin's rules (${r.error}); do not fund this vault`); };
 const v3params = (v) => (v.test ? Q3.TEST_LEVEL : Q3.LEVELS[v.level]);
 const v3vault = (v, k) => Q3.build(QV.vaultSeed(v.master, v.first + k), v3params(v));
-const vaultScript = (v, k) => (isV3(v) ? v3vault(v, k).script : QV.vault(v.master, v.first + k).script);
-const withdrawVbytes = (v) => (isV3(v) ? V3_WITHDRAW_VBYTES : QV.WITHDRAW_VBYTES);
+const vaultScript = (v, k) => (isV4(v) ? Q4.p2wsh(v4vault(v, k)) : isV3(v) ? v3vault(v, k).script : QV.vault(v.master, v.first + k).script);
+const withdrawVbytes = (v) => (isV4(v) ? Q4.WITHDRAW_VBYTES : isV3(v) ? V3_WITHDRAW_VBYTES : QV.WITHDRAW_VBYTES);
 const SEQUENCE = 0xffffffff;
 
 const [cmd, dir, ...rest] = process.argv.slice(2);
@@ -196,9 +204,10 @@ function cmdNew() {
   const test = has("test-level");
   if (test && network === "main") fail("--test-level vaults are for regtest and signet only");
   const scheme = flag("scheme", "v3");
-  if (!["v1", "v3"].includes(scheme)) fail("scheme must be v3 (default) or v1");
-  const level = scheme === "v3" ? Number(flag("level", "132")) : null;
-  if (scheme === "v3" && !Q3.LEVELS[level]) fail("level must be 124, 132 or 140");
+  if (!["v1", "v3", "v4"].includes(scheme)) fail("scheme must be v3 (default), v4 or v1");
+  const level = scheme === "v3" ? Number(flag("level", "132")) : scheme === "v4" ? Number(flag("level", "96")) : null;
+  if (scheme === "v3" && !Q3.LEVELS[level]) fail("v3 level must be 124, 132 or 140");
+  if (scheme === "v4" && !Q4.LEVELS[level]) fail("v4 level must be 88 or 96");
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   chmodSync(dir, 0o700);
   const master = newMaster();
@@ -256,13 +265,13 @@ function cmdPlan() {
   planned.steps.forEach((s) => {
     mkdirSync(path(`tranche-${s.k}`), { recursive: true, mode: 0o700 });
     chmodSync(path(`tranche-${s.k}`), 0o700);
-    if (!isV3(v)) writePrivate(path(`tranche-${s.k}`, "setup.json"), JSON.stringify({ seed: L.hex(QV.vaultSeed(master, v.first + s.k)), index: v.first + s.k, vout: s.k, amount: String(s.amount), feeRate, hot: L.hex(s.hot), test: v.test, fundingUnsignedHex: v.plan.unsignedHex }, null, 1));
+    if (!isV3(v) && !isV4(v)) writePrivate(path(`tranche-${s.k}`, "setup.json"), JSON.stringify({ seed: L.hex(QV.vaultSeed(master, v.first + s.k)), index: v.first + s.k, vout: s.k, amount: String(s.amount), feeRate, hot: L.hex(s.hot), test: v.test, fundingUnsignedHex: v.plan.unsignedHex }, null, 1));
   });
   console.log(`funding txid ${txid} (fixed before signing), about ${v.plan.vbytes} vB, fee ${fee} sats, change ${left} sats`);
   planned.steps.forEach((s) => console.log(`tranche ${s.k + 1}: vault output ${s.k} holds ${s.amount} sats, withdrawal pays ${s.slice} to ${hotAddrs[s.k]}, fee ${s.fee}`));
   console.log(`\nunsigned PSBT: ${path("funding.psbt")}. Sign and finalize it in your own wallet, save the signed PSBT, and DO NOT broadcast it.`);
   console.log("Do not bump its fee (RBF) either: a new txid would make every solved withdrawal useless.");
-  if (isV3(v)) console.log(`solve every tranche on this machine: node gpu/vault.mjs solve ${dir}`);
+  if (isV3(v) || isV4(v)) console.log(`solve every tranche on this machine: node gpu/vault.mjs solve ${dir}`);
   else console.log(`solve each tranche: ${v.test ? "QSB_TEST_LEVEL=1 " : ""}node gpu/solve.mjs init ${path("tranche-0")} ${path("tranche-0", "setup.json")}, then connect and tick${v.test ? `, or on the CPU: node gpu/vault.mjs solve-test ${dir}` : ""}`);
 }
 
@@ -285,6 +294,13 @@ function solvedChain(v) {
     const f = path(`tranche-${step.k}`, "withdrawal.hex");
     if (!existsSync(f)) fail(`tranche ${step.k + 1} is not solved yet (${f} missing)`);
     const tx = L.parseTx(L.unhex(readFileSync(f, "utf8").trim()));
+    if (isV4(v)) {
+      const ok = tx.version === 2 && tx.ins.length === 1 && L.hex(tx.ins[0].txid.slice().reverse()) === v.plan.txid && tx.ins[0].vout === step.k && tx.outs.length === 1 && tx.outs[0].value === step.slice && L.hex(tx.outs[0].script) === L.hex(step.hot);
+      if (!ok) fail(`tranche ${step.k + 1}: the withdrawal does not spend vault output ${step.k} to the planned hot address and amount`);
+      if (Q4.vbytes(tx) > Q4.WITHDRAW_VBYTES) fail(`tranche ${step.k + 1}: the withdrawal is larger than the size its fee was planned for`);
+      checkV4(v4vault(v, step.k), tx, step.amount);
+      return { tx, txid: QV.txid(tx), hex: txHex(v, tx), step, fundingTxid: v.plan.txid, index: v.first + step.k };
+    }
     if (isV3(v)) {
       const ok = tx.version === 2 && tx.ins.length === 1 && L.hex(tx.ins[0].txid.slice().reverse()) === v.plan.txid && tx.ins[0].vout === step.k && tx.outs.length === 1 && tx.outs[0].value === step.slice && L.hex(tx.outs[0].script) === L.hex(step.hot);
       if (!ok) fail(`tranche ${step.k + 1}: the withdrawal does not spend vault output ${step.k} to the planned hot address and amount`);
@@ -302,7 +318,7 @@ function solvedChain(v) {
 
 async function cmdSolve() {
   const v = load();
-  if (!isV3(v)) fail("this is a v1 vault: solve it with gpu/solve.mjs");
+  if (!isV3(v) && !isV4(v)) fail("this is a v1 vault: solve it with gpu/solve.mjs");
   if (!v.plan) fail("plan the vault first");
   const funding = checkedFunding(v);
   const planned = tranchePlan(v);
@@ -313,20 +329,27 @@ async function cmdSolve() {
     const td = path(`tranche-${step.k}`);
     if (existsSync(join(td, "withdrawal.hex"))) { console.log(`tranche ${step.k + 1}: already solved`); continue; }
     try { closeSync(openSync(join(td, "session.lock"), "wx", 0o600)); } catch { fail(`tranche ${step.k + 1} was started before (${join(td, "session.lock")}). A vault is solved once; delete the lock only if no withdrawal from it was ever shared or broadcast`); }
-    const b = v3vault(v, step.k);
-    const tpl = { version: 2, locktime: 0, ins: [{ txid: L.unhex(v.plan.txid).reverse(), vout: step.k, scriptSig: new Uint8Array(0), sequence: 0 }], outs: [{ value: step.slice, script: step.hot }] };
+    const tpl = { version: 2, locktime: 0, ins: [{ txid: L.unhex(v.plan.txid).reverse(), vout: step.k, scriptSig: new Uint8Array(0), sequence: 0, witness: [] }], outs: [{ value: step.slice, script: step.hot }] };
     const t0 = Date.now();
-    const sol = solveNative(b, tpl, { bin, threads, log: (m) => console.error(`tranche ${step.k + 1}: ${m}`) });
-    const tx = Q3.witness(b, sol);
-    QV.checkWithdrawal(tx, funding.outs[step.k].script);
-    writeFileSync(join(td, "withdrawal.hex"), QV.rawHex(tx) + "\n");
-    console.log(`tranche ${step.k + 1}: solved in ${((Date.now() - t0) / 1000).toFixed(0)} s and checked against the full consensus rules (${L.serializeLegacy(tx).length} bytes)`);
+    const log = (m) => console.error(`tranche ${step.k + 1}: ${m}`);
+    let tx;
+    if (isV4(v)) {
+      const b = v4vault(v, step.k);
+      tx = Q4.witness(b, solveNativeV4(b, tpl, step.amount, { bin, threads, log }));
+      checkV4(b, tx, step.amount);
+    } else {
+      const b = v3vault(v, step.k);
+      tx = Q3.witness(b, solveNative(b, tpl, { bin, threads, log }));
+      QV.checkWithdrawal(tx, funding.outs[step.k].script);
+    }
+    writeFileSync(join(td, "withdrawal.hex"), txHex(v, tx) + "\n");
+    console.log(`tranche ${step.k + 1}: solved in ${((Date.now() - t0) / 1000).toFixed(0)} s and checked against the full consensus rules`);
   }
 }
 
 async function cmdSolveTest() {
   const v = load();
-  if (isV3(v)) fail("v3 vaults are solved with: node gpu/vault.mjs solve <dir>");
+  if (isV3(v) || isV4(v)) fail("v3 and v4 vaults are solved with: node gpu/vault.mjs solve <dir>");
   if (!v.test) fail("solve-test is only for --test-level vaults");
   const planned = tranchePlan(v);
   for (const s of planned.steps) if (existsSync(path(`tranche-${s.k}`, "withdrawal.hex")) || existsSync(path(`tranche-${s.k}`, "session.lock"))) fail(`tranche ${s.k + 1} is already solved or being solved; never solve a vault twice`);
@@ -343,9 +366,9 @@ async function cmdSeal() {
   const meta = { network: v.network, test: v.test };
   const sealed = await QV.sealWithdrawals(v.master, chain, meta);
   const back = await QV.openWithdrawals(v.master, sealed);
-  if (back.withdrawals.length !== chain.length || back.withdrawals.some((w, i) => w.hex !== QV.rawHex(chain[i].tx))) fail("the sealed file did not open back to the same withdrawals");
+  if (back.withdrawals.length !== chain.length || back.withdrawals.some((w, i) => w.hex !== txHex(v, chain[i].tx))) fail("the sealed file did not open back to the same withdrawals");
   writeFileSync(path("withdrawals.kit.json"), JSON.stringify({ ...sealed, network: v.network, test: v.test }, null, 1));
-  chain.forEach((c) => console.log(`tranche ${c.step.k + 1}: withdrawal ${c.txid} checked against ${v.test && !isV3(v) ? "the script rules at test level" : "the full consensus rules"}`));
+  chain.forEach((c) => console.log(`tranche ${c.step.k + 1}: withdrawal ${c.txid} checked against ${v.test && !isV3(v) && !isV4(v) ? "the script rules at test level" : "the full consensus rules"}`));
   console.log(`\nsealed: ${path("withdrawals.kit.json")}. Keep copies of it; it opens only with your 24 words.`);
 }
 
@@ -355,14 +378,14 @@ async function cmdFund() {
   if (!existsSync(path("withdrawals.kit.json"))) fail("seal the withdrawals first; never fund a vault before every withdrawal is solved and checked");
   const chain = solvedChain(v);
   const back = await QV.openWithdrawals(v.master, readJson(path("withdrawals.kit.json")));
-  if (back.fundingTxid !== v.plan.txid || back.first !== v.first || back.withdrawals.length !== chain.length || back.withdrawals.some((w, i) => w.hex !== QV.rawHex(chain[i].tx) || w.txid !== chain[i].txid)) fail("the sealed kit does not hold exactly the withdrawals that were just checked");
+  if (back.fundingTxid !== v.plan.txid || back.first !== v.first || back.withdrawals.length !== chain.length || back.withdrawals.some((w, i) => w.hex !== txHex(v, chain[i].tx) || w.txid !== chain[i].txid)) fail("the sealed kit does not hold exactly the withdrawals that were just checked");
   if (!back.meta || back.meta.network !== v.network || back.meta.test !== v.test) fail("the sealed kit was made for another network or level");
   if (!existsSync(path("funding-signed.hex"))) fail("import the signed funding transaction first: node gpu/vault.mjs signed <dir> <file>");
   const hexTx = readFileSync(path("funding-signed.hex"), "utf8").trim();
   checkSigned(v, L.parseTx(L.unhex(hexTx)));
   const typed = fromWords(await askWords("Type your 24 words to prove they are written down correctly: "));
   if (L.hex(typed) !== L.hex(v.master)) fail("those words do not match this vault. Do not fund it until you have the right words written down");
-  if (v.test && !isV3(v)) fail("words confirmed. Test-level withdrawals cannot be mined, so this vault stops here");
+  if (v.test && !isV3(v) && !isV4(v)) fail("words confirmed. Test-level withdrawals cannot be mined, so this vault stops here");
   if (v.network === "main") await checkPrevouts(v);
   if (v.network !== "main" || !has("submit")) {
     console.log(hexTx);
@@ -391,7 +414,7 @@ async function cmdWithdraw() {
 }
 
 const usage = `usage:
-  node gpu/vault.mjs new <dir> [--network main|signet|regtest] [--level 124|132|140] [--scheme v3|v1] [--test-level]
+  node gpu/vault.mjs new <dir> [--network main|signet|regtest] [--scheme v3|v4|v1] [--level 124|132|140 for v3, 88|96 for v4] [--test-level]
   node gpu/vault.mjs plan <dir> --amount <sats> --tranches <n> --withdraw-fee-rate <sat/vB> --fund-fee-rate <sat/vB> --hot <addr,...> --change <addr> --utxo <txid:vout:sats:addr> [--utxo ...]
   node gpu/vault.mjs signed <dir> <signed PSBT file>
   node gpu/vault.mjs solve <dir> [--threads n]

@@ -1,6 +1,6 @@
 import { sha256 } from "./sha256.js";
 import { ripemd160 } from "./bitcoin.js";
-import { segwitSighash, segwitPreimage, serializeLegacy } from "./legacy.js";
+import { segwitSighash, segwitPreimage, serializeLegacy, serializeWitness } from "./legacy.js";
 import { N, G, inv, twoMul, affine, bytes32, big, compress } from "./ecverify.js";
 import { pushOf, numEncode } from "./script.js";
 import { R, RPOINT, der, tLength } from "./qv3.js";
@@ -14,6 +14,13 @@ const hash160 = (b) => ripemd160(sha256(b));
 export const OPS = { TWODROP: 0x6d, OVER: 0x78, PICK: 0x79, ROLL: 0x7a, SIZE: 0x82, EQUALVERIFY: 0x88, ADD: 0x93, RIPEMD160: 0xa6, HASH160: 0xa9, CODESEPARATOR: 0xab, CHECKSIG: 0xac, CHECKSIGVERIFY: 0xad };
 
 export const ESPRESSO_88 = Object.freeze({ D: [55, 59, 59, 59, 59, 59, 59, 59, 59], N: 79, pins: 4 });
+export const LEVELS = Object.freeze({
+  88: ESPRESSO_88,
+  96: Object.freeze({ D: [55, 58, 59, 59, 59, 59, 59, 59, 59], N: 79, pins: 4 }),
+});
+export const TEST_LEVEL = Object.freeze({ D: [58, 59, 59, 59, 59, 59, 59, 59, 59], N: 79, pins: 4, test: true });
+export const WITHDRAW_VBYTES = 1100;
+export const vbytes = (tx) => { const base = serializeLegacy(tx).length, total = serializeWitness(tx).length; return Math.ceil((base * 3 + total) / 4); };
 
 export const levelBits = (p) => {
   const h = p.D.length, free = h - p.pins;

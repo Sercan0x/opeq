@@ -148,7 +148,7 @@ export async function sealWithdrawals(master, chain, meta) {
   if (!chain.length) throw new Error("nothing to seal");
   const fundingTxid = chain[0].fundingTxid, first = chain[0].index;
   if (!/^[0-9a-f]{64}$/.test(fundingTxid || "") || !chain.every((c, i) => c.fundingTxid === fundingTxid && c.index === first + i)) throw new Error("withdrawals must come from one funding transaction, in order");
-  const body = enc.encode(JSON.stringify({ v: 1, fundingTxid, first, withdrawals: chain.map((c) => ({ txid: c.txid, hex: rawHex(c.tx), amount: String(c.step.amount), slice: String(c.step.slice), fee: String(c.step.fee) })), ...(meta ? { meta } : {}) }));
+  const body = enc.encode(JSON.stringify({ v: 1, fundingTxid, first, withdrawals: chain.map((c) => ({ txid: c.txid, hex: c.hex || rawHex(c.tx), amount: String(c.step.amount), slice: String(c.step.slice), fee: String(c.step.fee) })), ...(meta ? { meta } : {}) }));
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: kitAad(fundingTxid, first) }, await kitKey(master), body));
   return { format: KIT_TAG, fundingTxid, first, iv: hex(iv), data: hex(ct) };
