@@ -200,6 +200,12 @@ export function sighash(tx, index, pubkeyHash, value) {
   return dsha(concat(u32(tx.version), hashPrevouts, hashSequence, txidBytes(i.txid), u32(i.vout), scriptCode, u64(value), u32(i.sequence), hashOutputs, u32(tx.locktime), u32(1)));
 }
 
+export function unsignedTxid(inputs, outputs) {
+  const outs = outputs.map((o) => concat(u64(o.value), varint(o.script.length), o.script));
+  const ins = inputs.map((i) => concat(txidBytes(i.txid), u32(i.vout), Uint8Array.of(0), u32(SEQUENCE)));
+  return hex(dsha(concat(u32(2), varint(ins.length), ...ins, varint(outs.length), ...outs, u32(0))).reverse());
+}
+
 export function signTx(inputs, outputs) {
   if (!inputs.length || !outputs.length) throw new Error("a transaction needs inputs and outputs");
   const tx = { version: 2, locktime: 0, inputs: inputs.map((i) => ({ txid: i.txid, vout: i.vout, sequence: SEQUENCE })), outputs };
@@ -613,7 +619,43 @@ export class BtcWallet {
   }
 
   spendable() {
-    return this.view.filter((r) => r.balance > 0n && !r.disputed && !r.unavailable);
+    const held = this.reserved || new Set();
+    return this.view.filter((r) => r.balance > 0n && !r.disputed && !r.unavailable).map((r) => ({ ...r, coins: r.coins.filter((c) => !held.has(`${c.txid}:${c.vout}`)) })).filter((r) => r.coins.length);
+  }
+
+  freshMany(branch, n) {
+    if (!this.view) throw new Error("scan the wallet first");
+    const rows = this.view.filter((r) => r.branch === branch && !r.used).slice(0, n);
+    if (rows.length < n) throw new Error("not enough unused addresses in view; refresh the wallet");
+    return rows;
+  }
+
+  async vaultPlan(outputs, feeRate, avoid = []) {
+    if (!this.view) throw new Error("scan the wallet first");
+    if (!Number.isFinite(feeRate) || feeRate < 1 || feeRate > MAX_FEE_RATE) throw new Error(`fee rate must be 1 to ${MAX_FEE_RATE} sat/vB`);
+    const need = outputs.reduce((n, o) => n + o.value, 0n);
+    const skip = new Set(avoid);
+    const holders = this.spendable().filter((h) => !skip.has(h.address)).sort((a, b) => (b.exposed - a.exposed) || (b.balance > a.balance ? 1 : b.balance < a.balance ? -1 : 0));
+    const change = this.fresh(1);
+    const outBytes = outputs.reduce((n, o) => n + outputVbytes(o.script), 0);
+    const vsize = (n, withChange) => Math.ceil(10.5 + n * 68 + outBytes + (withChange ? 31 : 0));
+    const picked = [];
+    let total = 0n;
+    for (const h of holders) {
+      const k = await this.key(h.branch, h.index);
+      for (const c of h.coins) { picked.push({ ...c, key: k.key, address: h.address, branch: h.branch, index: h.index }); total += c.value; }
+      if (total >= need + BigInt(Math.ceil(vsize(picked.length, true) * feeRate))) break;
+    }
+    if (!picked.length) throw new Error("this wallet holds no confirmed bitcoin");
+    await this.checked(picked);
+    const fee = (withChange) => BigInt(Math.ceil(vsize(picked.length, withChange) * feeRate));
+    let rest = total - need - fee(true);
+    const outs = outputs.slice();
+    if (rest < DUST) {
+      if (total - need - fee(false) < 0n) throw new Error("not enough confirmed bitcoin for this vault and its fee");
+      rest = 0n;
+    } else outs.push({ value: rest, script: outputScript(change.address, this.net) });
+    return { inputs: picked, outputs: outs, fee: total - need - rest, send: need, change: rest > 0n ? change.address : null, touched: [...new Set(picked.map((p) => p.address))], total, rate: feeRate };
   }
 
   async plan(to, amount, feeRate, sweep = false) {
