@@ -5,7 +5,8 @@ import * as Q4 from "./qv4.js";
 import WGSL from "./qv4wgsl.js";
 
 const SEQ = 536870912;
-const CHUNK = 65535 * 64;
+const PER = 4, WG = 128;
+const CHUNK = 65535 * WG * PER;
 const words = (b) => { const o = new Uint32Array(b.length / 4); for (let i = 0; i < o.length; i++) o[i] = ((b[4 * i] << 24) | (b[4 * i + 1] << 16) | (b[4 * i + 2] << 8) | b[4 * i + 3]) >>> 0; return o; };
 const pow2 = (k) => { const o = new Uint32Array(8); o[7 - Math.floor(k / 32)] = (1 << (k % 32)) >>> 0; return o; };
 
@@ -33,6 +34,16 @@ export class V4Gpu {
     cand.forEach((c, i) => cw.set(words(bytes32(c)), 8 * i));
     const mk = (data, usage) => { const buf = this.device.createBuffer({ size: Math.max(16, data.byteLength), usage, mappedAtCreation: true }); new Uint32Array(buf.getMappedRange()).set(data); buf.unmap(); return buf; };
     this.candBuf = mk(cw, GPUBufferUsage.STORAGE);
+    const bmp = new Uint32Array(32768);
+    const hiBit = 8 * (b.params.D[0] - 28) - 1;
+    const span = (hiBit >= 224 ? 2 ** (hiBit - 224) : 0) + 16;
+    for (let i = 0; i < cand.length; i++) {
+      const top = cw[8 * i];
+      if (span >= 2 ** 31) { bmp.fill(0xffffffff); break; }
+      for (let x = top - span; x <= top + span; x += 4096) { const y = (x >>> 0) >>> 12; bmp[y >>> 5] |= (1 << (y & 31)) >>> 0; }
+      const y = ((top + span) >>> 0) >>> 12; bmp[y >>> 5] |= (1 << (y & 31)) >>> 0;
+    }
+    this.bmpBuf = mk(bmp, GPUBufferUsage.STORAGE);
     this.b = b; this.tpl = tpl; this.amount = amount; this.ncand = cand.length;
     this.cx = Q4.contexts(b);
     this.prm = new Uint32Array(112);
@@ -65,18 +76,18 @@ export class V4Gpu {
 
   async run(base, count, mode = 0) {
     const d = this.device;
-    if (count > 65535 * 64) throw new Error("too many tries for one dispatch");
+    if (count > CHUNK) throw new Error("too many tries for one dispatch");
     const p = this.prm.slice();
     p[84] = base >>> 0; p[85] = count; p[104] = mode;
     d.pushErrorScope("validation");
     const prmBuf = this.mk(p, GPUBufferUsage.STORAGE);
     const outBuf = this.mk(new Uint32Array(4096), GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC);
     const dbgBuf = this.mk(new Uint32Array(256), GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC);
-    const bind = d.createBindGroup({ layout: this.pipeline.getBindGroupLayout(0), entries: [prmBuf, this.candBuf, outBuf, dbgBuf].map((buffer, binding) => ({ binding, resource: { buffer } })) });
+    const bind = d.createBindGroup({ layout: this.pipeline.getBindGroupLayout(0), entries: [prmBuf, this.candBuf, outBuf, dbgBuf, this.bmpBuf].map((buffer, binding) => ({ binding, resource: { buffer } })) });
     const enc = d.createCommandEncoder();
     const pass = enc.beginComputePass();
     pass.setPipeline(this.pipeline); pass.setBindGroup(0, bind);
-    pass.dispatchWorkgroups(Math.ceil(count / 64));
+    pass.dispatchWorkgroups(Math.ceil(count / (WG * PER)));
     pass.end();
     const rOut = d.createBuffer({ size: 4096 * 4, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
     const rDbg = d.createBuffer({ size: 256 * 4, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
@@ -95,18 +106,23 @@ export class V4Gpu {
   async solve({ startNonce = 0, onProgress, shouldStop, chunk = CHUNK } = {}) {
     let tried = 0;
     const t0 = performance.now();
-    for (let seq = Math.floor(startNonce / SEQ); ; seq++) {
+    const first = Math.floor(startNonce / SEQ);
+    for (let seq = first; ; seq++) {
       this.setSeq(seq);
-      for (let base = seq === Math.floor(startNonce / SEQ) ? startNonce % SEQ : 0; base < SEQ; base += chunk) {
-        if (shouldStop && shouldStop()) return null;
-        const count = Math.min(chunk, SEQ - base);
-        const r = await this.run(base, count);
-        tried += count;
+      const bases = [];
+      for (let base = seq === first ? startNonce % SEQ : 0; base < SEQ; base += chunk) bases.push(base);
+      let next = bases.length ? this.run(bases[0], Math.min(chunk, SEQ - bases[0])) : null;
+      for (let j = 0; j < bases.length; j++) {
+        const cur = next;
+        if (shouldStop && shouldStop()) { await cur.catch(() => null); return null; }
+        next = j + 1 < bases.length ? this.run(bases[j + 1], Math.min(chunk, SEQ - bases[j + 1])) : null;
+        const r = await cur;
+        tried += Math.min(chunk, SEQ - bases[j]);
         for (const off of r.hits) {
           const sol = Q4.fromNonce(this.b, this.tpl, this.amount, seq * SEQ + off);
-          if (sol) return sol;
+          if (sol) { if (next) await next.catch(() => null); return sol; }
         }
-        if (onProgress) onProgress({ tried, rate: tried / ((performance.now() - t0) / 1000), seq, base });
+        if (onProgress) onProgress({ tried, rate: tried / ((performance.now() - t0) / 1000), seq, base: bases[j] });
       }
     }
   }

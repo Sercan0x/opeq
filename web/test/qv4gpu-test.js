@@ -6,9 +6,10 @@ import * as S from "../lib/script.js";
 
 const logEl = document.getElementById("log");
 const lines = [];
-const log = (m) => { lines.push(m); logEl.textContent = lines.join("\n"); };
+const log = (m) => { lines.push(m); logEl.textContent = lines.join("\n"); console.log("QV4 " + m); };
 const words = (b) => Array.from({ length: 8 }, (_, i) => ((b[4 * i] << 24) | (b[4 * i + 1] << 16) | (b[4 * i + 2] << 8) | b[4 * i + 3]) >>> 0);
 
+let last = { tried: 0 };
 async function main() {
   const gpu = await V4Gpu.create();
   const info = gpu.adapter.info || {};
@@ -27,23 +28,23 @@ async function main() {
   }
   log(`1. GPU digests equal to the JavaScript reference: ${same}/16`);
   const t0 = performance.now();
+  if (!location.search.includes("bench")) {
   log("2. solving a test-level withdrawal on the GPU...");
   const sol = await gpu.solve({ chunk: 65536, onProgress: (p) => { lines[lines.length - 1] = `2. solving a test-level withdrawal on the GPU... ${(p.tried / 1e6).toFixed(1)} M nonces tried`; logEl.textContent = lines.join("\n"); } });
   lines.pop();
   const tx = Q4.witness(b, sol);
   const v = S.verifyScript(new Uint8Array(0), Q4.p2wsh(b), S.CONSENSUS | S.F.WITNESS_PUBKEYTYPE | S.F.NULLFAIL, { tx, index: 0, amount, witness: tx.ins[0].witness });
   log(`2. test-level withdrawal solved on the GPU at nonce ${sol.nonce} in ${((performance.now() - t0) / 1000).toFixed(1)} s, script check: ${v.ok ? "VALID" : "INVALID " + v.error}`);
+  }
   log("3. measuring speed at level 88...");
   const b88 = Q4.build(sha256(new TextEncoder().encode("gpu rate")), Q4.LEVELS[88]);
   gpu.load(b88, tpl, amount);
   gpu.setSeq(0);
-  await gpu.run(0, 65535 * 64);
-  const t1 = performance.now(); let n = 0;
-  for (let base = 0; base < 64 * 4194240; base += 4194240) { const r = await gpu.run(base, 4194240); n += 4194240; }
-  const rate = n / ((performance.now() - t1) / 1000);
+  let rate = 0;
+  await gpu.solve({ shouldStop: () => rate && last.tried >= 2e9, onProgress: (p) => { last = p; rate = p.rate; } });
   lines.pop();
   const days = 2 ** 42.6 / rate / 86400;
-  log(`3. speed at level 88 (measured over ${(n / 1e6).toFixed(0)} M nonces): ${(rate / 1e6).toFixed(0)} million nonces per second; an 88-bit vault would take about ${days < 1 ? (days * 24).toFixed(1) + " hours" : days.toFixed(1) + " days"} on this GPU`);
+  log(`3. speed at level 88 (measured over ${(last.tried / 1e6).toFixed(0)} M nonces): ${(rate / 1e6).toFixed(0)} million nonces per second; an 88-bit vault would take about ${days < 1 ? (days * 24).toFixed(1) + " hours" : days.toFixed(1) + " days"} on this GPU`);
   log("\ndone");
 }
 main().catch((e) => log("ERROR: " + (e.stack || e.message)));

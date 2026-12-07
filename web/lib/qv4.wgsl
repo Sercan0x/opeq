@@ -2,37 +2,9 @@
 @group(0) @binding(1) var<storage, read> cand: array<u32>;
 @group(0) @binding(2) var<storage, read_write> outb: array<atomic<u32>>;
 @group(0) @binding(3) var<storage, read_write> dbg: array<u32>;
+@group(0) @binding(4) var<storage, read> bmp: array<u32>;
 
-var<private> SK = array<u32, 64>(
-  0x428a2f98u, 0x71374491u, 0xb5c0fbcfu, 0xe9b5dba5u, 0x3956c25bu, 0x59f111f1u, 0x923f82a4u, 0xab1c5ed5u,
-  0xd807aa98u, 0x12835b01u, 0x243185beu, 0x550c7dc3u, 0x72be5d74u, 0x80deb1feu, 0x9bdc06a7u, 0xc19bf174u,
-  0xe49b69c1u, 0xefbe4786u, 0x0fc19dc6u, 0x240ca1ccu, 0x2de92c6fu, 0x4a7484aau, 0x5cb0a9dcu, 0x76f988dau,
-  0x983e5152u, 0xa831c66du, 0xb00327c8u, 0xbf597fc7u, 0xc6e00bf3u, 0xd5a79147u, 0x06ca6351u, 0x14292967u,
-  0x27b70a85u, 0x2e1b2138u, 0x4d2c6dfcu, 0x53380d13u, 0x650a7354u, 0x766a0abbu, 0x81c2c92eu, 0x92722c85u,
-  0xa2bfe8a1u, 0xa81a664bu, 0xc24b8b70u, 0xc76c51a3u, 0xd192e819u, 0xd6990624u, 0xf40e3585u, 0x106aa070u,
-  0x19a4c116u, 0x1e376c08u, 0x2748774cu, 0x34b0bcb5u, 0x391c0cb3u, 0x4ed8aa4au, 0x5b9cca4fu, 0x682e6ff3u,
-  0x748f82eeu, 0x78a5636fu, 0x84c87814u, 0x8cc70208u, 0x90befffau, 0xa4506cebu, 0xbef9a3f7u, 0xc67178f2u);
-
-fn rotr(x: u32, n: u32) -> u32 { return (x >> n) | (x << (32u - n)); }
-fn shaBlock(st: array<u32, 8>, blk: array<u32, 16>) -> array<u32, 8> {
-  var w: array<u32, 64>;
-  for (var i = 0u; i < 16u; i++) { w[i] = blk[i]; }
-  for (var i = 16u; i < 64u; i++) {
-    let s0 = rotr(w[i - 15u], 7u) ^ rotr(w[i - 15u], 18u) ^ (w[i - 15u] >> 3u);
-    let s1 = rotr(w[i - 2u], 17u) ^ rotr(w[i - 2u], 19u) ^ (w[i - 2u] >> 10u);
-    w[i] = w[i - 16u] + s0 + w[i - 7u] + s1;
-  }
-  var a = st[0]; var b = st[1]; var c = st[2]; var d = st[3]; var e = st[4]; var f = st[5]; var g = st[6]; var h = st[7];
-  for (var i = 0u; i < 64u; i++) {
-    let S1 = rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u);
-    let t1 = h + S1 + ((e & f) ^ (~e & g)) + SK[i] + w[i];
-    let S0 = rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u);
-    let t2 = S0 + ((a & b) ^ (a & c) ^ (b & c));
-    h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2;
-  }
-  return array<u32, 8>(st[0] + a, st[1] + b, st[2] + c, st[3] + d, st[4] + e, st[5] + f, st[6] + g, st[7] + h);
-}
-
+alias U = array<u32, 8>;
 
 const P_MID = 0u;
 const P_TAIL = 16u;
@@ -44,8 +16,211 @@ const P_NCAND = 86u;
 const P_LO = 88u;
 const P_HI = 96u;
 const P_MODE = 104u;
+const PER = 4u;
 
-alias U = array<u32, 8>;
+fn rotr(x: u32, n: u32) -> u32 { return (x >> n) | (x << (32u - n)); }
+
+fn comp(s: U, m: array<u32, 16>) -> U {
+  var a = s[0]; var b = s[1]; var c = s[2]; var d = s[3]; var e = s[4]; var f = s[5]; var g = s[6]; var h = s[7];
+  var w0 = m[0]; var w1 = m[1]; var w2 = m[2]; var w3 = m[3]; var w4 = m[4]; var w5 = m[5]; var w6 = m[6]; var w7 = m[7]; var w8 = m[8]; var w9 = m[9]; var w10 = m[10]; var w11 = m[11]; var w12 = m[12]; var w13 = m[13]; var w14 = m[14]; var w15 = m[15];
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0x428a2f98u + w0; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0x71374491u + w1; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0xb5c0fbcfu + w2; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0xe9b5dba5u + w3; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0x3956c25bu + w4; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0x59f111f1u + w5; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0x923f82a4u + w6; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0xab1c5ed5u + w7; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0xd807aa98u + w8; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0x12835b01u + w9; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0x243185beu + w10; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0x550c7dc3u + w11; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0x72be5d74u + w12; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0x80deb1feu + w13; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0x9bdc06a7u + w14; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0xc19bf174u + w15; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  w0 = w0 + (rotr(w1, 7u) ^ rotr(w1, 18u) ^ (w1 >> 3u)) + w9 + (rotr(w14, 17u) ^ rotr(w14, 19u) ^ (w14 >> 10u));
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0xe49b69c1u + w0; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  w1 = w1 + (rotr(w2, 7u) ^ rotr(w2, 18u) ^ (w2 >> 3u)) + w10 + (rotr(w15, 17u) ^ rotr(w15, 19u) ^ (w15 >> 10u));
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0xefbe4786u + w1; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  w2 = w2 + (rotr(w3, 7u) ^ rotr(w3, 18u) ^ (w3 >> 3u)) + w11 + (rotr(w0, 17u) ^ rotr(w0, 19u) ^ (w0 >> 10u));
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0x0fc19dc6u + w2; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  w3 = w3 + (rotr(w4, 7u) ^ rotr(w4, 18u) ^ (w4 >> 3u)) + w12 + (rotr(w1, 17u) ^ rotr(w1, 19u) ^ (w1 >> 10u));
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0x240ca1ccu + w3; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  w4 = w4 + (rotr(w5, 7u) ^ rotr(w5, 18u) ^ (w5 >> 3u)) + w13 + (rotr(w2, 17u) ^ rotr(w2, 19u) ^ (w2 >> 10u));
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0x2de92c6fu + w4; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  w5 = w5 + (rotr(w6, 7u) ^ rotr(w6, 18u) ^ (w6 >> 3u)) + w14 + (rotr(w3, 17u) ^ rotr(w3, 19u) ^ (w3 >> 10u));
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0x4a7484aau + w5; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  w6 = w6 + (rotr(w7, 7u) ^ rotr(w7, 18u) ^ (w7 >> 3u)) + w15 + (rotr(w4, 17u) ^ rotr(w4, 19u) ^ (w4 >> 10u));
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0x5cb0a9dcu + w6; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  w7 = w7 + (rotr(w8, 7u) ^ rotr(w8, 18u) ^ (w8 >> 3u)) + w0 + (rotr(w5, 17u) ^ rotr(w5, 19u) ^ (w5 >> 10u));
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0x76f988dau + w7; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  w8 = w8 + (rotr(w9, 7u) ^ rotr(w9, 18u) ^ (w9 >> 3u)) + w1 + (rotr(w6, 17u) ^ rotr(w6, 19u) ^ (w6 >> 10u));
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0x983e5152u + w8; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  w9 = w9 + (rotr(w10, 7u) ^ rotr(w10, 18u) ^ (w10 >> 3u)) + w2 + (rotr(w7, 17u) ^ rotr(w7, 19u) ^ (w7 >> 10u));
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0xa831c66du + w9; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  w10 = w10 + (rotr(w11, 7u) ^ rotr(w11, 18u) ^ (w11 >> 3u)) + w3 + (rotr(w8, 17u) ^ rotr(w8, 19u) ^ (w8 >> 10u));
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0xb00327c8u + w10; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  w11 = w11 + (rotr(w12, 7u) ^ rotr(w12, 18u) ^ (w12 >> 3u)) + w4 + (rotr(w9, 17u) ^ rotr(w9, 19u) ^ (w9 >> 10u));
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0xbf597fc7u + w11; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  w12 = w12 + (rotr(w13, 7u) ^ rotr(w13, 18u) ^ (w13 >> 3u)) + w5 + (rotr(w10, 17u) ^ rotr(w10, 19u) ^ (w10 >> 10u));
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0xc6e00bf3u + w12; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  w13 = w13 + (rotr(w14, 7u) ^ rotr(w14, 18u) ^ (w14 >> 3u)) + w6 + (rotr(w11, 17u) ^ rotr(w11, 19u) ^ (w11 >> 10u));
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0xd5a79147u + w13; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  w14 = w14 + (rotr(w15, 7u) ^ rotr(w15, 18u) ^ (w15 >> 3u)) + w7 + (rotr(w12, 17u) ^ rotr(w12, 19u) ^ (w12 >> 10u));
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0x06ca6351u + w14; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  w15 = w15 + (rotr(w0, 7u) ^ rotr(w0, 18u) ^ (w0 >> 3u)) + w8 + (rotr(w13, 17u) ^ rotr(w13, 19u) ^ (w13 >> 10u));
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0x14292967u + w15; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  w0 = w0 + (rotr(w1, 7u) ^ rotr(w1, 18u) ^ (w1 >> 3u)) + w9 + (rotr(w14, 17u) ^ rotr(w14, 19u) ^ (w14 >> 10u));
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0x27b70a85u + w0; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  w1 = w1 + (rotr(w2, 7u) ^ rotr(w2, 18u) ^ (w2 >> 3u)) + w10 + (rotr(w15, 17u) ^ rotr(w15, 19u) ^ (w15 >> 10u));
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0x2e1b2138u + w1; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  w2 = w2 + (rotr(w3, 7u) ^ rotr(w3, 18u) ^ (w3 >> 3u)) + w11 + (rotr(w0, 17u) ^ rotr(w0, 19u) ^ (w0 >> 10u));
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0x4d2c6dfcu + w2; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  w3 = w3 + (rotr(w4, 7u) ^ rotr(w4, 18u) ^ (w4 >> 3u)) + w12 + (rotr(w1, 17u) ^ rotr(w1, 19u) ^ (w1 >> 10u));
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0x53380d13u + w3; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  w4 = w4 + (rotr(w5, 7u) ^ rotr(w5, 18u) ^ (w5 >> 3u)) + w13 + (rotr(w2, 17u) ^ rotr(w2, 19u) ^ (w2 >> 10u));
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0x650a7354u + w4; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  w5 = w5 + (rotr(w6, 7u) ^ rotr(w6, 18u) ^ (w6 >> 3u)) + w14 + (rotr(w3, 17u) ^ rotr(w3, 19u) ^ (w3 >> 10u));
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0x766a0abbu + w5; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  w6 = w6 + (rotr(w7, 7u) ^ rotr(w7, 18u) ^ (w7 >> 3u)) + w15 + (rotr(w4, 17u) ^ rotr(w4, 19u) ^ (w4 >> 10u));
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0x81c2c92eu + w6; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  w7 = w7 + (rotr(w8, 7u) ^ rotr(w8, 18u) ^ (w8 >> 3u)) + w0 + (rotr(w5, 17u) ^ rotr(w5, 19u) ^ (w5 >> 10u));
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0x92722c85u + w7; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  w8 = w8 + (rotr(w9, 7u) ^ rotr(w9, 18u) ^ (w9 >> 3u)) + w1 + (rotr(w6, 17u) ^ rotr(w6, 19u) ^ (w6 >> 10u));
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0xa2bfe8a1u + w8; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  w9 = w9 + (rotr(w10, 7u) ^ rotr(w10, 18u) ^ (w10 >> 3u)) + w2 + (rotr(w7, 17u) ^ rotr(w7, 19u) ^ (w7 >> 10u));
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0xa81a664bu + w9; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  w10 = w10 + (rotr(w11, 7u) ^ rotr(w11, 18u) ^ (w11 >> 3u)) + w3 + (rotr(w8, 17u) ^ rotr(w8, 19u) ^ (w8 >> 10u));
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0xc24b8b70u + w10; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  w11 = w11 + (rotr(w12, 7u) ^ rotr(w12, 18u) ^ (w12 >> 3u)) + w4 + (rotr(w9, 17u) ^ rotr(w9, 19u) ^ (w9 >> 10u));
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0xc76c51a3u + w11; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  w12 = w12 + (rotr(w13, 7u) ^ rotr(w13, 18u) ^ (w13 >> 3u)) + w5 + (rotr(w10, 17u) ^ rotr(w10, 19u) ^ (w10 >> 10u));
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0xd192e819u + w12; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  w13 = w13 + (rotr(w14, 7u) ^ rotr(w14, 18u) ^ (w14 >> 3u)) + w6 + (rotr(w11, 17u) ^ rotr(w11, 19u) ^ (w11 >> 10u));
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0xd6990624u + w13; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  w14 = w14 + (rotr(w15, 7u) ^ rotr(w15, 18u) ^ (w15 >> 3u)) + w7 + (rotr(w12, 17u) ^ rotr(w12, 19u) ^ (w12 >> 10u));
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0xf40e3585u + w14; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  w15 = w15 + (rotr(w0, 7u) ^ rotr(w0, 18u) ^ (w0 >> 3u)) + w8 + (rotr(w13, 17u) ^ rotr(w13, 19u) ^ (w13 >> 10u));
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0x106aa070u + w15; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  w0 = w0 + (rotr(w1, 7u) ^ rotr(w1, 18u) ^ (w1 >> 3u)) + w9 + (rotr(w14, 17u) ^ rotr(w14, 19u) ^ (w14 >> 10u));
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0x19a4c116u + w0; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  w1 = w1 + (rotr(w2, 7u) ^ rotr(w2, 18u) ^ (w2 >> 3u)) + w10 + (rotr(w15, 17u) ^ rotr(w15, 19u) ^ (w15 >> 10u));
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0x1e376c08u + w1; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  w2 = w2 + (rotr(w3, 7u) ^ rotr(w3, 18u) ^ (w3 >> 3u)) + w11 + (rotr(w0, 17u) ^ rotr(w0, 19u) ^ (w0 >> 10u));
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0x2748774cu + w2; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  w3 = w3 + (rotr(w4, 7u) ^ rotr(w4, 18u) ^ (w4 >> 3u)) + w12 + (rotr(w1, 17u) ^ rotr(w1, 19u) ^ (w1 >> 10u));
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0x34b0bcb5u + w3; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  w4 = w4 + (rotr(w5, 7u) ^ rotr(w5, 18u) ^ (w5 >> 3u)) + w13 + (rotr(w2, 17u) ^ rotr(w2, 19u) ^ (w2 >> 10u));
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0x391c0cb3u + w4; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  w5 = w5 + (rotr(w6, 7u) ^ rotr(w6, 18u) ^ (w6 >> 3u)) + w14 + (rotr(w3, 17u) ^ rotr(w3, 19u) ^ (w3 >> 10u));
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0x4ed8aa4au + w5; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  w6 = w6 + (rotr(w7, 7u) ^ rotr(w7, 18u) ^ (w7 >> 3u)) + w15 + (rotr(w4, 17u) ^ rotr(w4, 19u) ^ (w4 >> 10u));
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0x5b9cca4fu + w6; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  w7 = w7 + (rotr(w8, 7u) ^ rotr(w8, 18u) ^ (w8 >> 3u)) + w0 + (rotr(w5, 17u) ^ rotr(w5, 19u) ^ (w5 >> 10u));
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0x682e6ff3u + w7; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  w8 = w8 + (rotr(w9, 7u) ^ rotr(w9, 18u) ^ (w9 >> 3u)) + w1 + (rotr(w6, 17u) ^ rotr(w6, 19u) ^ (w6 >> 10u));
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0x748f82eeu + w8; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  w9 = w9 + (rotr(w10, 7u) ^ rotr(w10, 18u) ^ (w10 >> 3u)) + w2 + (rotr(w7, 17u) ^ rotr(w7, 19u) ^ (w7 >> 10u));
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0x78a5636fu + w9; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  w10 = w10 + (rotr(w11, 7u) ^ rotr(w11, 18u) ^ (w11 >> 3u)) + w3 + (rotr(w8, 17u) ^ rotr(w8, 19u) ^ (w8 >> 10u));
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0x84c87814u + w10; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  w11 = w11 + (rotr(w12, 7u) ^ rotr(w12, 18u) ^ (w12 >> 3u)) + w4 + (rotr(w9, 17u) ^ rotr(w9, 19u) ^ (w9 >> 10u));
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0x8cc70208u + w11; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  w12 = w12 + (rotr(w13, 7u) ^ rotr(w13, 18u) ^ (w13 >> 3u)) + w5 + (rotr(w10, 17u) ^ rotr(w10, 19u) ^ (w10 >> 10u));
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0x90befffau + w12; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  w13 = w13 + (rotr(w14, 7u) ^ rotr(w14, 18u) ^ (w14 >> 3u)) + w6 + (rotr(w11, 17u) ^ rotr(w11, 19u) ^ (w11 >> 10u));
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0xa4506cebu + w13; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  w14 = w14 + (rotr(w15, 7u) ^ rotr(w15, 18u) ^ (w15 >> 3u)) + w7 + (rotr(w12, 17u) ^ rotr(w12, 19u) ^ (w12 >> 10u));
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0xbef9a3f7u + w14; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  w15 = w15 + (rotr(w0, 7u) ^ rotr(w0, 18u) ^ (w0 >> 3u)) + w8 + (rotr(w13, 17u) ^ rotr(w13, 19u) ^ (w13 >> 10u));
+  { let t1 = h + (rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u)) + ((e & f) ^ (~e & g)) + 0xc67178f2u + w15; let t2 = (rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u)) + ((a & b) | (c & (a | b))); h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2; }
+  return U(s[0] + a, s[1] + b, s[2] + c, s[3] + d, s[4] + e, s[5] + f, s[6] + g, s[7] + h);
+}
+
+fn tailBlock00(L: u32) -> array<u32, 16> {
+  let gw = prm[P_LOCK + 0u] >> 2u; let sh = 8u * (prm[P_LOCK + 0u] & 3u);
+  let hi = L >> sh; let lo = select(0u, L << (32u - sh), sh != 0u);
+  return array<u32, 16>(prm[P_TAIL + 0u] | select(0u, hi, gw == 0u) | select(0u, lo, gw + 1u == 0u),
+    prm[P_TAIL + 1u] | select(0u, hi, gw == 1u) | select(0u, lo, gw + 1u == 1u),
+    prm[P_TAIL + 2u] | select(0u, hi, gw == 2u) | select(0u, lo, gw + 1u == 2u),
+    prm[P_TAIL + 3u] | select(0u, hi, gw == 3u) | select(0u, lo, gw + 1u == 3u),
+    prm[P_TAIL + 4u] | select(0u, hi, gw == 4u) | select(0u, lo, gw + 1u == 4u),
+    prm[P_TAIL + 5u] | select(0u, hi, gw == 5u) | select(0u, lo, gw + 1u == 5u),
+    prm[P_TAIL + 6u] | select(0u, hi, gw == 6u) | select(0u, lo, gw + 1u == 6u),
+    prm[P_TAIL + 7u] | select(0u, hi, gw == 7u) | select(0u, lo, gw + 1u == 7u),
+    prm[P_TAIL + 8u] | select(0u, hi, gw == 8u) | select(0u, lo, gw + 1u == 8u),
+    prm[P_TAIL + 9u] | select(0u, hi, gw == 9u) | select(0u, lo, gw + 1u == 9u),
+    prm[P_TAIL + 10u] | select(0u, hi, gw == 10u) | select(0u, lo, gw + 1u == 10u),
+    prm[P_TAIL + 11u] | select(0u, hi, gw == 11u) | select(0u, lo, gw + 1u == 11u),
+    prm[P_TAIL + 12u] | select(0u, hi, gw == 12u) | select(0u, lo, gw + 1u == 12u),
+    prm[P_TAIL + 13u] | select(0u, hi, gw == 13u) | select(0u, lo, gw + 1u == 13u),
+    prm[P_TAIL + 14u] | select(0u, hi, gw == 14u) | select(0u, lo, gw + 1u == 14u),
+    prm[P_TAIL + 15u] | select(0u, hi, gw == 15u) | select(0u, lo, gw + 1u == 15u));
+}
+
+fn tailBlock01(L: u32) -> array<u32, 16> {
+  let gw = prm[P_LOCK + 0u] >> 2u; let sh = 8u * (prm[P_LOCK + 0u] & 3u);
+  let hi = L >> sh; let lo = select(0u, L << (32u - sh), sh != 0u);
+  return array<u32, 16>(prm[P_TAIL + 16u] | select(0u, hi, gw == 16u) | select(0u, lo, gw + 1u == 16u),
+    prm[P_TAIL + 17u] | select(0u, hi, gw == 17u) | select(0u, lo, gw + 1u == 17u),
+    prm[P_TAIL + 18u] | select(0u, hi, gw == 18u) | select(0u, lo, gw + 1u == 18u),
+    prm[P_TAIL + 19u] | select(0u, hi, gw == 19u) | select(0u, lo, gw + 1u == 19u),
+    prm[P_TAIL + 20u] | select(0u, hi, gw == 20u) | select(0u, lo, gw + 1u == 20u),
+    prm[P_TAIL + 21u] | select(0u, hi, gw == 21u) | select(0u, lo, gw + 1u == 21u),
+    prm[P_TAIL + 22u] | select(0u, hi, gw == 22u) | select(0u, lo, gw + 1u == 22u),
+    prm[P_TAIL + 23u] | select(0u, hi, gw == 23u) | select(0u, lo, gw + 1u == 23u),
+    prm[P_TAIL + 24u] | select(0u, hi, gw == 24u) | select(0u, lo, gw + 1u == 24u),
+    prm[P_TAIL + 25u] | select(0u, hi, gw == 25u) | select(0u, lo, gw + 1u == 25u),
+    prm[P_TAIL + 26u] | select(0u, hi, gw == 26u) | select(0u, lo, gw + 1u == 26u),
+    prm[P_TAIL + 27u] | select(0u, hi, gw == 27u) | select(0u, lo, gw + 1u == 27u),
+    prm[P_TAIL + 28u] | select(0u, hi, gw == 28u) | select(0u, lo, gw + 1u == 28u),
+    prm[P_TAIL + 29u] | select(0u, hi, gw == 29u) | select(0u, lo, gw + 1u == 29u),
+    prm[P_TAIL + 30u] | select(0u, hi, gw == 30u) | select(0u, lo, gw + 1u == 30u),
+    prm[P_TAIL + 31u] | select(0u, hi, gw == 31u) | select(0u, lo, gw + 1u == 31u));
+}
+
+fn tailBlock10(L: u32) -> array<u32, 16> {
+  let gw = prm[P_LOCK + 1u] >> 2u; let sh = 8u * (prm[P_LOCK + 1u] & 3u);
+  let hi = L >> sh; let lo = select(0u, L << (32u - sh), sh != 0u);
+  return array<u32, 16>(prm[P_TAIL + 32u] | select(0u, hi, gw == 0u) | select(0u, lo, gw + 1u == 0u),
+    prm[P_TAIL + 33u] | select(0u, hi, gw == 1u) | select(0u, lo, gw + 1u == 1u),
+    prm[P_TAIL + 34u] | select(0u, hi, gw == 2u) | select(0u, lo, gw + 1u == 2u),
+    prm[P_TAIL + 35u] | select(0u, hi, gw == 3u) | select(0u, lo, gw + 1u == 3u),
+    prm[P_TAIL + 36u] | select(0u, hi, gw == 4u) | select(0u, lo, gw + 1u == 4u),
+    prm[P_TAIL + 37u] | select(0u, hi, gw == 5u) | select(0u, lo, gw + 1u == 5u),
+    prm[P_TAIL + 38u] | select(0u, hi, gw == 6u) | select(0u, lo, gw + 1u == 6u),
+    prm[P_TAIL + 39u] | select(0u, hi, gw == 7u) | select(0u, lo, gw + 1u == 7u),
+    prm[P_TAIL + 40u] | select(0u, hi, gw == 8u) | select(0u, lo, gw + 1u == 8u),
+    prm[P_TAIL + 41u] | select(0u, hi, gw == 9u) | select(0u, lo, gw + 1u == 9u),
+    prm[P_TAIL + 42u] | select(0u, hi, gw == 10u) | select(0u, lo, gw + 1u == 10u),
+    prm[P_TAIL + 43u] | select(0u, hi, gw == 11u) | select(0u, lo, gw + 1u == 11u),
+    prm[P_TAIL + 44u] | select(0u, hi, gw == 12u) | select(0u, lo, gw + 1u == 12u),
+    prm[P_TAIL + 45u] | select(0u, hi, gw == 13u) | select(0u, lo, gw + 1u == 13u),
+    prm[P_TAIL + 46u] | select(0u, hi, gw == 14u) | select(0u, lo, gw + 1u == 14u),
+    prm[P_TAIL + 47u] | select(0u, hi, gw == 15u) | select(0u, lo, gw + 1u == 15u));
+}
+
+fn tailBlock11(L: u32) -> array<u32, 16> {
+  let gw = prm[P_LOCK + 1u] >> 2u; let sh = 8u * (prm[P_LOCK + 1u] & 3u);
+  let hi = L >> sh; let lo = select(0u, L << (32u - sh), sh != 0u);
+  return array<u32, 16>(prm[P_TAIL + 48u] | select(0u, hi, gw == 16u) | select(0u, lo, gw + 1u == 16u),
+    prm[P_TAIL + 49u] | select(0u, hi, gw == 17u) | select(0u, lo, gw + 1u == 17u),
+    prm[P_TAIL + 50u] | select(0u, hi, gw == 18u) | select(0u, lo, gw + 1u == 18u),
+    prm[P_TAIL + 51u] | select(0u, hi, gw == 19u) | select(0u, lo, gw + 1u == 19u),
+    prm[P_TAIL + 52u] | select(0u, hi, gw == 20u) | select(0u, lo, gw + 1u == 20u),
+    prm[P_TAIL + 53u] | select(0u, hi, gw == 21u) | select(0u, lo, gw + 1u == 21u),
+    prm[P_TAIL + 54u] | select(0u, hi, gw == 22u) | select(0u, lo, gw + 1u == 22u),
+    prm[P_TAIL + 55u] | select(0u, hi, gw == 23u) | select(0u, lo, gw + 1u == 23u),
+    prm[P_TAIL + 56u] | select(0u, hi, gw == 24u) | select(0u, lo, gw + 1u == 24u),
+    prm[P_TAIL + 57u] | select(0u, hi, gw == 25u) | select(0u, lo, gw + 1u == 25u),
+    prm[P_TAIL + 58u] | select(0u, hi, gw == 26u) | select(0u, lo, gw + 1u == 26u),
+    prm[P_TAIL + 59u] | select(0u, hi, gw == 27u) | select(0u, lo, gw + 1u == 27u),
+    prm[P_TAIL + 60u] | select(0u, hi, gw == 28u) | select(0u, lo, gw + 1u == 28u),
+    prm[P_TAIL + 61u] | select(0u, hi, gw == 29u) | select(0u, lo, gw + 1u == 29u),
+    prm[P_TAIL + 62u] | select(0u, hi, gw == 30u) | select(0u, lo, gw + 1u == 30u),
+    prm[P_TAIL + 63u] | select(0u, hi, gw == 31u) | select(0u, lo, gw + 1u == 31u));
+}
 
 fn qv() -> U { return U(0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFEu, 0xBAAEDCE6u, 0xAF48A03Bu, 0xBFD25E8Cu, 0xD0364141u); }
 fn halfq() -> U { return U(0x7FFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0x5D576E73u, 0x57A4501Du, 0xDFE92F46u, 0x681B20A0u); }
@@ -66,7 +241,6 @@ fn subU(a: U, b: U) -> U {
   }
   return r;
 }
-fn borrowU(a: U, b: U) -> bool { return cmpU(a, b) < 0; }
 fn addCarry(a: U, b: U, r: ptr<function, U>) -> u32 {
   var c = 0u;
   for (var k = 0u; k < 8u; k++) {
@@ -81,7 +255,7 @@ fn addCarry(a: U, b: U, r: ptr<function, U>) -> u32 {
 }
 fn modq(a: U) -> U { if (cmpU(a, qv()) >= 0) { return subU(a, qv()); } return a; }
 fn subq(a: U, b: U) -> U {
-  if (!borrowU(a, b)) { return subU(a, b); }
+  if (cmpU(a, b) >= 0) { return subU(a, b); }
   var t: U; let c = addCarry(a, qv(), &t);
   return subU(t, b);
 }
@@ -119,39 +293,40 @@ fn predicate(z0: U, z1: U) -> bool {
   }
   return false;
 }
-fn digestAt(k: u32, lt: u32) -> U {
-  var st: array<u32, 8>;
-  for (var i = 0u; i < 8u; i++) { st[i] = prm[P_MID + 8u * k + i]; }
-  let at = prm[P_LOCK + k];
-  for (var b = 0u; b < prm[P_BLOCKS + k]; b++) {
-    var blk: array<u32, 16>;
-    for (var i = 0u; i < 16u; i++) { blk[i] = prm[P_TAIL + 32u * k + 16u * b + i]; }
-    for (var j = 0u; j < 4u; j++) {
-      let p = at + j;
-      if (p >= 64u * b && p < 64u * b + 64u) {
-        let q = p - 64u * b; let sh = 24u - 8u * (q & 3u);
-        blk[q >> 2u] = (blk[q >> 2u] & ~(255u << sh)) | (((lt >> (8u * j)) & 255u) << sh);
-      }
-    }
-    st = shaBlock(st, blk);
-  }
-  var b2: array<u32, 16>;
-  for (var i = 0u; i < 8u; i++) { b2[i] = st[i]; }
-  b2[8] = 0x80000000u; b2[15] = 256u;
-  let o = shaBlock(array<u32, 8>(0x6a09e667u, 0xbb67ae85u, 0x3c6ef372u, 0xa54ff53au, 0x510e527fu, 0x9b05688cu, 0x1f83d9abu, 0x5be0cd19u), b2);
-  return modq(U(o[0], o[1], o[2], o[3], o[4], o[5], o[6], o[7]));
+fn finish(st: U) -> U {
+  let o = comp(U(0x6a09e667u, 0xbb67ae85u, 0x3c6ef372u, 0xa54ff53au, 0x510e527fu, 0x9b05688cu, 0x1f83d9abu, 0x5be0cd19u),
+    array<u32, 16>(st[0], st[1], st[2], st[3], st[4], st[5], st[6], st[7], 0x80000000u, 0u, 0u, 0u, 0u, 0u, 0u, 256u));
+  return modq(o);
 }
+fn digest0(L: u32) -> U {
+  var st = comp(loadU(P_MID), tailBlock00(L));
+  if (prm[P_BLOCKS] == 2u) { st = comp(st, tailBlock01(L)); }
+  return finish(st);
+}
+fn digest1(L: u32) -> U {
+  var st = comp(loadU(P_MID + 8u), tailBlock10(L));
+  if (prm[P_BLOCKS + 1u] == 2u) { st = comp(st, tailBlock11(L)); }
+  return finish(st);
+}
+fn quick(z0: U, z1: U) -> bool {
+  let t = z0[0] - z1[0];
+  let b = (t + t) >> 12u;
+  return (bmp[b >> 5u] & (1u << (b & 31u))) != 0u;
+}
+fn bswap(x: u32) -> u32 { return (x << 24u) | ((x & 0xff00u) << 8u) | ((x >> 8u) & 0xff00u) | (x >> 24u); }
 
-@compute @workgroup_size(64)
+@compute @workgroup_size(128)
 fn search(@builtin(global_invocation_id) gid: vec3<u32>) {
-  let i = gid.x;
-  if (i >= prm[P_COUNT]) { return; }
-  let lt = 500000000u + prm[P_BASE] + i;
-  let z1 = digestAt(0u, lt);
-  let z0 = digestAt(1u, lt);
-  if (prm[P_MODE] == 1u && i < 16u) { for (var k = 0u; k < 8u; k++) { dbg[i * 16u + k] = z1[k]; dbg[i * 16u + 8u + k] = z0[k]; } }
-  if (predicate(z0, z1)) {
-    let s = atomicAdd(&outb[0], 1u);
-    if (s < 4095u) { atomicStore(&outb[1u + s], prm[P_BASE] + i); }
+  for (var t = 0u; t < PER; t++) {
+    let i = gid.x * PER + t;
+    if (i >= prm[P_COUNT]) { return; }
+    let L = bswap(500000000u + prm[P_BASE] + i);
+    let z1 = digest0(L);
+    let z0 = digest1(L);
+    if (prm[P_MODE] == 1u && i < 16u) { for (var k = 0u; k < 8u; k++) { dbg[i * 16u + k] = z1[k]; dbg[i * 16u + 8u + k] = z0[k]; } }
+    if (quick(z0, z1) && predicate(z0, z1)) {
+      let s = atomicAdd(&outb[0], 1u);
+      if (s < 4095u) { atomicStore(&outb[1u + s], prm[P_BASE] + i); }
+    }
   }
 }

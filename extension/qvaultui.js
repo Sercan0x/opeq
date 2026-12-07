@@ -13,7 +13,7 @@ const LABEL = { "v4-88": "88-bit", "v4-96": "96-bit", "v4-test": "test level", "
 const SHORT = { "v4-88": "standard, 88-bit", "v4-96": "strong, 96-bit", "v4-test": "test level", "v4-unit": "unit test" };
 const RATE_KEY = "opeq:qv-rate";
 const GO_KEY = "opeq:qv-go";
-const DEFAULT_RATE = 9e7;
+const DEFAULT_RATE = 3e8;
 let ui = null, btc = null, gpu = null, running = null, stop = false, formOpen = false;
 const live = { gpu: "", text: "", pct: 0 };
 
