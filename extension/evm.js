@@ -422,7 +422,8 @@ function bind() {
   const outside = (e) => { if (!$("chainbar").contains(e.target)) close(false); };
   const choose = (v, keyboard) => {
     close(keyboard);
-    if (v === picked || ui.busy()) return;
+    if (v === picked) return;
+    if (ui.busy()) { setTimeout(() => choose(v, false), 400); return; }
     picked = v;
     try { localStorage.setItem(CHAIN_KEY, v); } catch {}
     $("e-ok").textContent = $("e-err").textContent = "";

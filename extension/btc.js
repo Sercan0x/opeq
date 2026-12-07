@@ -247,6 +247,7 @@ async function refresh() {
   if (!wallet) return;
   $("bt-state").textContent = "checking";
   hide("bt-load", false);
+  $("bt-load-text").textContent = "Checking your Bitcoin addresses…";
   try { await wallet.scan((n) => { $("bt-load-text").textContent = `Checking your Bitcoin addresses… ${n}`; }); }
   finally { hide("bt-load", true); }
   $("bt-bal").textContent = fmt(wallet.balance());
