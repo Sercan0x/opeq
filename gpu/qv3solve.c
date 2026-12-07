@@ -218,6 +218,18 @@ static int predicate_range(U256 z0, U256 z1, const U256 *lo, const U256 *hi) {
 
 static pthread_mutex_t hitLock4 = PTHREAD_MUTEX_INITIALIZER;
 static int H4; static U256 LO4[16], HI4[16]; static Ctx base4[17]; static uint64_t hit4;
+static uint8_t bucket0[1 << 20];
+static void mark_buckets(void) {
+  memset(bucket0, 0, sizeof bucket0);
+  for (int i = 0; i < ncand; i++) {
+    U256 lo = subq(cand[i], HI4[0]), hi = addq(cand[i], HI4[0]);
+    uint32_t a = lo.v[3] >> 44, b = hi.v[3] >> 44;
+    for (uint32_t k = a; ; k = (k + 1) & ((1 << 20) - 1)) { bucket0[k] = 1; if (k == b) break; }
+    U256 nlo = subq(Q, hi), nhi = subq(Q, lo);
+    a = nlo.v[3] >> 44; b = nhi.v[3] >> 44;
+    for (uint32_t k = a; ; k = (k + 1) & ((1 << 20) - 1)) { bucket0[k] = 1; if (k == b) break; }
+  }
+}
 static uint32_t mid4[17][8]; static uint8_t tail4[17][128]; static int nblk4[17], lockAt4[17];
 static void prep4(int k, const uint8_t *p, size_t len) {
   Ctx c; init(&c); size_t full = len / 64 * 64; update(&c, p, full); memcpy(mid4[k], c.s, 32);
@@ -254,6 +266,8 @@ static void *stage4(void *arg) {
       uint64_t n = nstart + k;
       uint32_t lt = 500000000u + (uint32_t)n;
       U256 z[17]; int have = 0, ok = 1;
+      digest4(0, lt, &z[0]); digest4(1, lt, &z[1]); have = 2;
+      { U256 t = subq(z[1], z[0]), d = addq(t, t); if (!bucket0[d.v[3] >> 44]) continue; }
       for (int l = 0; l < H4 && ok; l++) {
         while (have <= l + 1) { digest4(have, lt, &z[have]); have++; }
         if (!predicate_range(z[l + 1], z[l], &LO4[l], &HI4[l])) ok = 0;
@@ -304,6 +318,7 @@ int main(int argc, char **argv) {
     load_cands(&line);
     for (int k = 0; k <= H4; k++) { size_t l; uint8_t *p = unhex(field(&line), &l); prep4(k, p, l); free(p); }
     nstart = strtoull(field(&line), 0, 10); ncount = strtoull(field(&line), 0, 10);
+    mark_buckets();
     for (int i = 0; i < nthreads; i++) pthread_create(&th[i], 0, stage4, 0);
     for (int i = 0; i < nthreads; i++) pthread_join(th[i], 0);
     if (found) printf("HIT4 %llu\n", (unsigned long long)hit4); else printf("NONE4\n");
