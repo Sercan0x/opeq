@@ -1508,7 +1508,7 @@ async function init() {
     const pick = all.find((r) => r.id === lastVault()) || all[all.length - 1];
     openVault(pick.id);
   } else { show("v-welcome"); setDrive("idle", "no wallet yet"); }
-  window.addEventListener("beforeunload", (e) => { if (busy) { e.preventDefault(); e.returnValue = ""; } });
+  if (!POPUP) window.addEventListener("beforeunload", (e) => { if (busy) { e.preventDefault(); e.returnValue = ""; } });
 }
 
 init();
