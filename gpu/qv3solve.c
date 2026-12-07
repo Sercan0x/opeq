@@ -216,6 +216,7 @@ static int predicate_range(U256 z0, U256 z1, const U256 *lo, const U256 *hi) {
   return 0;
 }
 
+static pthread_mutex_t hitLock4 = PTHREAD_MUTEX_INITIALIZER;
 static int H4; static U256 LO4[16], HI4[16]; static Ctx base4[17]; static uint64_t hit4;
 static uint32_t mid4[17][8]; static uint8_t tail4[17][128]; static int nblk4[17], lockAt4[17];
 static void prep4(int k, const uint8_t *p, size_t len) {
@@ -246,7 +247,8 @@ static void *stage4(void *arg) {
   (void)arg;
   for (;;) {
     uint64_t chunk = atomic_fetch_add(&nnext, 4096);
-    if (chunk >= ncount || atomic_load(&found)) break;
+    if (chunk >= ncount) break;
+    if (atomic_load(&found)) { pthread_mutex_lock(&hitLock4); int past = nstart + chunk > hit4; pthread_mutex_unlock(&hitLock4); if (past) break; }
     uint64_t end = chunk + 4096 > ncount ? ncount : chunk + 4096;
     for (uint64_t k = chunk; k < end; k++) {
       uint64_t n = nstart + k;
@@ -256,7 +258,7 @@ static void *stage4(void *arg) {
         while (have <= l + 1) { digest4(have, lt, &z[have]); have++; }
         if (!predicate_range(z[l + 1], z[l], &LO4[l], &HI4[l])) ok = 0;
       }
-      if (ok) { if (!atomic_exchange(&found, 1)) hit4 = n; break; }
+      if (ok) { pthread_mutex_lock(&hitLock4); if (!found || n < hit4) hit4 = n; atomic_store(&found, 1); pthread_mutex_unlock(&hitLock4); break; }
     }
     atomic_fetch_add(&tries, end - chunk);
   }
