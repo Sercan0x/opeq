@@ -5,7 +5,7 @@ import * as Q4 from "./qv4.js";
 import WGSL from "./qv4wgsl.js";
 
 const SEQ = 536870912;
-const CHUNK = 4194304;
+const CHUNK = 65535 * 64;
 const words = (b) => { const o = new Uint32Array(b.length / 4); for (let i = 0; i < o.length; i++) o[i] = ((b[4 * i] << 24) | (b[4 * i + 1] << 16) | (b[4 * i + 2] << 8) | b[4 * i + 3]) >>> 0; return o; };
 const pow2 = (k) => { const o = new Uint32Array(8); o[7 - Math.floor(k / 32)] = (1 << (k % 32)) >>> 0; return o; };
 
@@ -65,8 +65,10 @@ export class V4Gpu {
 
   async run(base, count, mode = 0) {
     const d = this.device;
+    if (count > 65535 * 64) throw new Error("too many tries for one dispatch");
     const p = this.prm.slice();
     p[84] = base >>> 0; p[85] = count; p[104] = mode;
+    d.pushErrorScope("validation");
     const prmBuf = this.mk(p, GPUBufferUsage.STORAGE);
     const outBuf = this.mk(new Uint32Array(4096), GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC);
     const dbgBuf = this.mk(new Uint32Array(256), GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC);
@@ -81,6 +83,8 @@ export class V4Gpu {
     enc.copyBufferToBuffer(outBuf, 0, rOut, 0, 4096 * 4);
     enc.copyBufferToBuffer(dbgBuf, 0, rDbg, 0, 256 * 4);
     d.queue.submit([enc.finish()]);
+    const bad = await d.popErrorScope();
+    if (bad) throw new Error(`the graphics card refused the work: ${bad.message}`);
     await rOut.mapAsync(GPUMapMode.READ); const o = new Uint32Array(rOut.getMappedRange()).slice(); rOut.unmap();
     await rDbg.mapAsync(GPUMapMode.READ); const dbg = new Uint32Array(rDbg.getMappedRange()).slice(); rDbg.unmap();
     [prmBuf, outBuf, dbgBuf, rOut, rDbg].forEach((x) => x.destroy());

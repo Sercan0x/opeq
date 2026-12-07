@@ -37,9 +37,9 @@ async function main() {
   const b88 = Q4.build(sha256(new TextEncoder().encode("gpu rate")), Q4.LEVELS[88]);
   gpu.load(b88, tpl, amount);
   gpu.setSeq(0);
-  await gpu.run(0, 4194304);
+  await gpu.run(0, 65535 * 64);
   const t1 = performance.now(); let n = 0;
-  for (let base = 0; base < 64 * 4194304; base += 4194304) { await gpu.run(base, 4194304); n += 4194304; }
+  for (let base = 0; base < 64 * 4194240; base += 4194240) { const r = await gpu.run(base, 4194240); n += 4194240; }
   const rate = n / ((performance.now() - t1) / 1000);
   lines.pop();
   const days = 2 ** 42.6 / rate / 86400;
