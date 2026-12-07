@@ -7,7 +7,14 @@ let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) { pass++; console.log("ok  ", m); } else { fail++; console.log("FAIL", m); } };
 const flags = S.CONSENSUS & ~(S.F.WITNESS | S.F.TAPROOT);
 const run = (b, t) => S.verifyScript(t.ins[0].scriptSig, b.script, flags, { tx: t, index: 0 });
-const params = { D: [58, 58, 58, 58], t: [3, 3, 3], K: 60, N: [6, 6, 6, 6] };
+const params = Q.TEST_LEVEL;
+let refused = null; try { Q.build(new Uint8Array(32), { ...params, test: false }); } catch (e) { refused = e.message; }
+ok(refused && /at least 124/.test(refused), "a 60-bit vault is refused unless marked as a test");
+let noParams = null; try { Q.build(new Uint8Array(32)); } catch (e) { noParams = e.message; }
+ok(!!noParams, "building without explicit parameters is refused");
+for (const k of [124, 132, 140]) { const v = Q.build(sha256(new TextEncoder().encode("lvl" + k)), Q.LEVELS[k]); ok(v.script.length <= 10000 && v.ops <= 201 && Q.securityBits(Q.LEVELS[k]) === k, `level ${k}: ${v.script.length} bytes, ${v.ops} ops`); }
+const seedA = sha256(new TextEncoder().encode("same seed"));
+ok(Q.build(seedA, Q.LEVELS[124]).lists[0][0].join() !== Q.build(seedA, Q.LEVELS[132]).lists[0][0].join(), "the same seed gives different secrets at different levels");
 const b = Q.build(sha256(new TextEncoder().encode("qv3 test")), params);
 ok(b.script.length <= 10000 && b.ops <= 201, `script within limits: ${b.script.length} bytes, ${b.ops} ops`);
 const tpl = { version: 2, locktime: 0, ins: [{ txid: new Uint8Array(32).fill(0xab), vout: 0, scriptSig: new Uint8Array(0), sequence: 0 }], outs: [{ value: 90000n, script: Uint8Array.of(0, 20, ...new Uint8Array(20).fill(3)) }] };

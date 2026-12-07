@@ -17,7 +17,13 @@ export const R = md(RPOINT[0]);
 
 export const OPS = { TWODUP: 0x6e, SWAP: 0x7c, ROT: 0x7b, DEPTH: 0x74, EQUALVERIFY: 0x88, DUP: 0x76, HASH160: 0xa9, CHECKSIG: 0xac, CHECKSIGVERIFY: 0xad, CHECKMULTISIGVERIFY: 0xaf, CODESEPARATOR: 0xab, PICK: 0x79, ROLL: 0x7a, MIN: 0xa3, SIZE: 0x82, SHA1: 0xa7, SHA256: 0xa8, RIPEMD160: 0xa6 };
 
-export const TEST_LEVEL = Object.freeze({ D: [60, 60, 60, 60], t: [3, 3, 3], K: 60, N: [6, 6, 6, 6] });
+export const LEVELS = Object.freeze({
+  124: Object.freeze({ level: 124, D: [56, 56, 56, 56], t: [4, 4, 4], K: 206, N: [30, 37, 40, 43] }),
+  132: Object.freeze({ level: 132, D: [55, 56, 56, 56], t: [4, 4, 4], K: 222, N: [48, 26, 26, 26] }),
+  140: Object.freeze({ level: 140, D: [56, 56, 55, 55], t: [3, 4, 5], K: 230, N: [28, 29, 30, 28] }),
+});
+export const TEST_LEVEL = Object.freeze({ test: true, D: [58, 58, 58, 58], t: [3, 3, 3], K: 60, N: [6, 6, 6, 6] });
+export const securityBits = (params) => params.D.reduce((n, D) => n + (255 - 8 * (D - 28) - 1 + 1), 0);
 
 function derInt(v) {
   let b = bytes32(v);
@@ -154,8 +160,34 @@ function program(asm, params, pub, lists, aux, concrete) {
   }
 }
 
-export function build(seed, params = TEST_LEVEL) {
+function checkParams(p) {
+  if (!p || !Array.isArray(p.D) || p.D.length !== 4 || !Array.isArray(p.t) || p.t.length !== 3 || !Array.isArray(p.N) || p.N.length !== 4 || !Number.isInteger(p.K)) throw new Error("vault parameters are required: use LEVELS[124], LEVELS[132] or LEVELS[140]");
+  if (p.D.some((D) => !Number.isInteger(D) || D < 40 || D > 60) || p.t.some((t) => !Number.isInteger(t) || t < 1 || t > 8) || p.N.some((n) => !Number.isInteger(n) || n < 1) || p.K < p.t.reduce((a, b) => a + b, 0)) throw new Error("bad vault parameters");
+  if (!p.test && securityBits(p) < 124) throw new Error(`these parameters give ${securityBits(p)} bits; real vaults need at least 124`);
+}
+
+export function vaultSeedV3(seed, params) {
+  const tag = JSON.stringify({ D: params.D, t: params.t, K: params.K, N: params.N, test: !!params.test });
+  return sha256(enc.encode(`OPEQ Quantum v3 seed|${tag}`), seed);
+}
+
+function checkWindows(lists, params) {
+  lists.forEach((list, i) => {
+    const b = params.D[i] - 28;
+    const c = list.flatMap((s) => [s, N - s]).sort((x, y) => (x < y ? -1 : x > y ? 1 : 0));
+    for (let k = 0; k < c.length; k++) {
+      const gap = k + 1 < c.length ? c[k + 1] - c[k] : N - c[k] + c[0];
+      if (gap <= 1n << BigInt(8 * b + 1)) throw new Error("two committed scalars sit too close together; use another seed");
+    }
+  });
+}
+
+export function build(seed, params) {
+  checkParams(params);
+  if (!(seed instanceof Uint8Array) || seed.length !== 32) throw new Error("vault seed must be 32 bytes");
+  seed = vaultSeedV3(seed, params);
   const sec = secrets(seed, params);
+  checkWindows(sec.lists, params);
   const priv = sec.cosig;
   const P = affine(twoMul(priv, G, 0n, G));
   const pub = compress(P);

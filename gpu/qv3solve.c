@@ -209,6 +209,7 @@ int main(int argc, char **argv) {
   if (__builtin_cpu_supports("sha")) compress = compress_ni;
   HALFQ = Q; for (int i = 0; i < 4; i++) HALFQ.v[i] = (Q.v[i] >> 1) | (i < 3 ? Q.v[i + 1] << 63 : 0);
   if (argc > 2) nthreads = atoi(argv[2]);
+  if (nthreads < 1 || nthreads > 64) { fprintf(stderr, "threads must be 1 to 64\n"); return 2; }
   if (argc > 1 && !strcmp(argv[1], "selftest")) {
     uint8_t out[32]; Ctx c; init(&c); update(&c, (const uint8_t *)"abc", 3); final(&c, out);
     for (int i = 0; i < 32; i++) printf("%02x", out[i]);
