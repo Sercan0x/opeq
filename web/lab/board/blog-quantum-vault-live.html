@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
+<title>The Bitcoin quantum vault is live in OPEQ | opeq</title>
+<meta name="description" content="Lock bitcoin behind hash puzzles instead of a key, inside the OPEQ wallet. Every withdrawal is solved on your own graphics card before the coins go in, and taking them out is one click.">
+<meta property="og:title" content="The Bitcoin quantum vault is live in OPEQ">
+<meta property="og:description" content="Lock bitcoin behind hash puzzles instead of a key, inside the OPEQ wallet. Every withdrawal is solved on your own graphics card before the coins go in, and taking them out is one click.">
+<meta property="og:image" content="https://opeq.io/assets/blog-qv-1.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#070b11">
+<link rel="icon" href="../../assets/mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="docs.css">
+<script type="module" src="docs.js"></script>
+</head>
+<body>
+<header class="bar">
+  <a class="brand" href="index.html"><img src="../../assets/logo.svg" alt="opeq" width="88" height="28"></a>
+  <a class="back" href="blog.html">Blog</a>
+</header>
+<div class="docs">
+<nav class="toc" aria-label="Article">
+  <p class="toc-h">Contents</p>
+  <ul>
+    <li><a href="#what-changed-since-the-first-post">What changed since the first post</a></li>
+    <li><a href="#how-a-vault-holds-your-coins">How a vault holds your coins</a></li>
+    <li><a href="#solving-before-the-coins-go-in">Solving before the coins go in</a></li>
+    <li><a href="#in-the-wallet">In the wallet</a></li>
+    <li><a href="#why-88-bits-is-enough">Why 88 bits is enough</a></li>
+    <li><a href="#speed-on-your-own-graphics-card">Speed on your own graphics card</a></li>
+    <li><a href="#check-it-yourself">Check it yourself</a></li>
+    <li><a href="#what-s-next">What&#x27;s next</a></li>
+  </ul>
+</nav>
+<main class="doc">
+  <h1>The Bitcoin quantum vault is live in OPEQ</h1>
+  <p class="meta">By Sercan0x, OPEQ developer. December 8, 2026.</p>
+  <p>Since OPEQ 1.12.0 you can lock bitcoin in a quantum vault right inside the OPEQ Chrome extension. Every withdrawal is solved on your own graphics card before a single sat goes in, and sealed under your 24 words. Taking the coins out later is one click: a normal transaction that any Bitcoin node relays, with nothing to compute and no server in the path.</p>
+  <h2 id="what-changed-since-the-first-post">What changed since the first post</h2>
+  <p>Two days ago <a href="blog-quantum-bitcoin.html">I wrote about my first vault</a>, built on StarkWare&#x27;s QSB. It worked, and Bitcoin Core mined a full-difficulty withdrawal. But each withdrawal cost about 80 GPU-hours on rented machines, and every transaction had to go straight to a miner because normal nodes don&#x27;t relay it. That is fine for a proof, not for a wallet.</p>
+  <p>On December 4, Espresso Systems published <a href="https://github.com/EspressoSystems/PQSB" target="_blank" rel="noopener noreferrer">PQSB</a>, new hash-puzzle constructions for Bitcoin as it runs today. I rebuilt the vault on their SegWit design with my own code: the script builder, the solvers, and the Bitcoin script interpreter that checks every withdrawal. The design of the script is Espresso&#x27;s, and so is the credit.</p>
+  <p>The part I invented stays the same: every withdrawal is solved before the coins go in.</p>
+  <h2 id="how-a-vault-holds-your-coins">How a vault holds your coins</h2>
+  <p>Each part of a vault is a P2WSH output. Its script is 1,985 bytes, and until you withdraw, Bitcoin only sees its SHA-256 hash. Nobody can even look at the puzzle before then.</p>
+  <p>To spend it, the transaction has to pass a hash search. The script commits to secrets derived from your words. A withdrawal must reveal some of them, and the signature hashes of the transaction itself, taken at nine positions in the script, have to land in narrow windows around those secrets. The only way to get there is to change the transaction&#x27;s nLockTime and nSequence and hash again. A co-signature with a key from your words comes on top.</p>
+  <p>There is no elliptic-curve key a quantum computer could break to take the coins. Shor&#x27;s algorithm has nothing to attack: the work is a hash search.</p>
+  <p>The withdrawal is a standard SegWit transaction of about 1,060 vB, so every node relays it like any other payment.</p>
+  <h2 id="solving-before-the-coins-go-in">Solving before the coins go in</h2>
+  <p>Hash-puzzle spends on Bitcoin, from StarkWare, Fireblocks and Espresso, are solved when you withdraw. The search becomes a GPU job under time pressure, so the security level is capped by how long a person is willing to wait.</p>
+  <p>I turned the order around. A withdrawal spends a specific outpoint: the funding txid and an output index. The funding transaction spends only SegWit inputs, whose signatures live in the witness and are not part of the txid. So OPEQ builds the funding transaction unsigned, computes its txid, and solves every withdrawal against it before anything is signed. When the wallet signs the funding later, it checks that the txid is exactly the one the withdrawals were solved for. If not, nothing is sent.</p>
+  <p>With no time limit at spend time, the security level becomes a setup cost. As far as I can find, nobody published this before OPEQ did on December 6.</p>
+  <h2 id="in-the-wallet">In the wallet</h2>
+  <ul><li>Set up: choose an amount, how many parts to split it into, and a level. The coins are held aside, nothing moves yet.</li><li>Solve: your graphics card searches every part&#x27;s withdrawal in the browser tab. You can pause and resume. Each result runs through Bitcoin&#x27;s consensus and relay rules in the wallet before it counts.</li><li>Lock: the wallet signs the funding transaction, checks its txid and sends it. From then on the coins can only leave through the solved withdrawals.</li><li>Take out: one click per part. Each part goes to a fresh address of the same wallet, fixed at setup.</li></ul>
+  <p>The solved withdrawals are encrypted with AES-GCM under a key derived from your words and bound to the funding transaction. Keep them private until you take a part out: before that, the puzzle is hidden behind the P2WSH hash.</p>
+  <h2 id="why-88-bits-is-enough">Why 88 bits is enough</h2>
+  <p>Once you take a part out, its script and its solution are public, and an attacker could try to send the same coins somewhere else. With a quantum computer he can break the co-signature key, but he still has to solve the hash search again for his own transaction, before yours is mined. At the 88-bit level that is about 2^88 tries. The whole Bitcoin mining network does about 2^69 hashes a second and would need days. The attacker has minutes, and mining hardware can&#x27;t run this search anyway.</p>
+  <p>Grover&#x27;s algorithm can speed up a hash search on a quantum computer, at most by a square root. Nothing close to running it at this scale in minutes is known. 96 bits is there for more margin.</p>
+  <h2 id="speed-on-your-own-graphics-card">Speed on your own graphics card</h2>
+  <p>The search runs in WebGPU, inside the browser. I generate the kernel with SHA-256 fully unrolled and its schedule kept in registers, four tries per thread, two batches in flight, and a cheap prefilter in front of the exact check that I tested against a million edge cases without a single miss.</p>
+  <ul><li>Laptop RTX 4050 in Chrome: 426 million tries per second, about 4.4 hours per 88-bit part on average.</li><li>96 bits: about 42 days on the same laptop, a few days on a strong desktop GPU.</li><li>For comparison, my CUDA search on an RTX 5090 runs at 3.97 billion per second, about 30 minutes per 88-bit part.</li></ul>
+  <p>The card shows the expected time for your own computer before you set anything up.</p>
+  <h2 id="check-it-yourself">Check it yourself</h2>
+  <p>Regtest, full 88-bit difficulty: a withdrawal solved on one RTX 5090, accepted by Bitcoin Core&#x27;s normal mempool and mined in block 120. All 120 blocks are in the repository. Feed them to an empty regtest node and Bitcoin Core validates the withdrawal with its own code:</p>
+  <pre>bitcoind -regtest -datadir=/tmp/opeqv4 -daemon
+while read -r b; do bitcoin-cli -regtest -datadir=/tmp/opeqv4 submitblock &quot;$b&quot;; done &lt; blocks.txt</pre>
+  <p><a href="https://github.com/Sercan0x/opeq/tree/main/proof/quantum-v4-regtest" target="_blank" rel="noopener noreferrer">github.com/Sercan0x/opeq/tree/main/proof/quantum-v4-regtest</a></p>
+  <p>Signet, from inside the extension: a test-level vault set up, solved on my laptop&#x27;s GPU, locked and taken out. mempool.space marks the withdrawal Post-Quantum on its own.</p>
+  <ul><li>Lock: <a href="https://mempool.space/signet/tx/c1113889d9b8e808128f18acf1ec7c8b89ab0b6db4e81ffb7643910bcc704704" target="_blank" rel="noopener noreferrer">c1113889d9b8e808128f18acf1ec7c8b89ab0b6db4e81ffb7643910bcc704704</a></li><li>Withdrawal: <a href="https://mempool.space/signet/tx/82d8786c1d70fc93d07d9f2187629fd71836f15b109e3e7177dc4e1fdb9e4d24" target="_blank" rel="noopener noreferrer">82d8786c1d70fc93d07d9f2187629fd71836f15b109e3e7177dc4e1fdb9e4d24</a></li></ul>
+  <h2 id="what-s-next">What&#x27;s next</h2>
+  <ul><li>Maximum levels, 124, 132 and 140 bits, on Espresso&#x27;s legacy design. On the same laptop GPU a 124-bit withdrawal already solves in about 30 seconds and 132 in about 40. These transactions are not relayed by normal nodes, so they go straight to a miner, and they cost more in fees. They ship after a mainnet test.</li><li>The vault in the OPEQ USB edition, with its records kept on the stick.</li><li>Finding a vault again from the words alone, on a new computer.</li><li>An external review of the vault scripts.</li></ul>
+  <p>When Bitcoin gets a post-quantum output type, the vaults can move into it. Until then, you don&#x27;t have to wait.</p>
+</main>
+</div>
+</body>
+</html>
