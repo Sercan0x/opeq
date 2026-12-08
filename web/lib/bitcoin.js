@@ -535,6 +535,7 @@ export class BtcWallet {
 
   async scan(progress) {
     this.sync();
+    const signedBefore = this.signs || 0;
     const out = [];
     const BATCH = 3;
     const pendingChange = new Set(this.pending.map((p) => p.change).filter(Boolean));
@@ -578,8 +579,12 @@ export class BtcWallet {
       r.balance = r.coins.reduce((n, c) => n + c.value, 0n);
       r.exposed = (r.spent > 0 || this.revealed.has(r.address)) && (r.balance > 0n || r.incoming > 0n);
     }
+    if ((this.signs || 0) !== signedBefore) {
+      const change = new Set(this.pending.map((p) => p.change).filter(Boolean));
+      for (const r of out) if (change.has(r.address)) r.used = true;
+    }
     this.view = out;
-    this.scannedAt = Date.now();
+    this.scannedAt = (this.signs || 0) === signedBefore ? Date.now() : 0;
     return out;
   }
 
@@ -733,6 +738,7 @@ export class BtcWallet {
     for (const i of plan.inputs) this.revealed.add(i.address);
     if (!this.pending.some((p) => p.txid === tx.txid)) this.pending.push({ txid: tx.txid, inputs: plan.inputs.map((i) => `${i.txid}:${i.vout}`), change: plan.change, at: Date.now(), sentPrivately: false });
     this.persist();
+    this.signs = (this.signs || 0) + 1;
     this.scannedAt = 0;
     return tx;
   }
