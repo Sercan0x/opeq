@@ -364,7 +364,7 @@ async function withdrawFlow(txid, k) {
   const back = await QVa.open(rec.kit, s.master);
   const w = back.withdrawals[k];
   const st = rec.steps[k];
-  if (!(await ui.ask({ tag: tagFor(), title: `Take out part ${k + 1}, ${btc.fmt(BigInt(st.slice))} BTC`, rows: [["To your address", st.hot, true], ["Fee already inside", `${btc.fmt(BigInt(st.fee))} BTC`]], notes: [{ text: isV3(rec.kind) ? "This part was solved and sealed at setup, so nothing is computed now. It goes straight to MARA Slipstream and confirms when that pool mines a block, often within a few hours." : "This part was solved and sealed at setup, so nothing is computed now." }] }, "Take out"))) return;
+  if (!(await ui.ask({ tag: tagFor(), title: `Take out part ${k + 1}, ${btc.fmt(BigInt(st.slice))} BTC`, rows: [["To your address", st.hot, true], ["Fee already inside", `${btc.fmt(BigInt(st.fee))} BTC`]], notes: [{ text: isV3(rec.kind) ? "This part was solved and sealed at setup, so nothing is computed now. It goes straight to MARA Slipstream and confirms when that pool mines a block, often within a few hours." : (rec.recovered ? "This part was solved again when it was found, so nothing is computed now." : "This part was solved and sealed at setup, so nothing is computed now.") }] }, "Take out"))) return;
   const wallet = await btc.ready();
   let id = w.txid;
   if (isV3(rec.kind)) await new Slipstream().submit(w.hex, w.txid);
