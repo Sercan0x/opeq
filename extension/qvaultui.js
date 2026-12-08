@@ -136,6 +136,7 @@ function item(rec) {
   } else if (rec.status === "sealed") {
     card.append(el("p", "qv-status", `All ${n} part${n > 1 ? "s are" : " is"} solved, checked and sealed under your words. Nothing has moved yet; lock the coins to finish.`));
     row.append(button("btn btn-solid btn-sm", "Lock coins", act(() => fundFlow(idOf(rec)))));
+    row.append(button("btn btn-quiet btn-sm", "Save backup", act(() => backupFlow(idOf(rec)))));
     row.append(button("btn btn-quiet btn-sm", "Cancel", act(() => cancelFlow(idOf(rec)))));
   } else if (rec.status === "funded") {
     card.append(el("p", "qv-status", out === n ? "Every part has been taken out." : "Locked. Each part comes out with one click, with nothing to compute."));
@@ -150,6 +151,7 @@ function item(rec) {
     });
     card.append(parts);
     row.append(link("qv-link", "Locking transaction on mempool.space", `${EXPLORER}/tx/${rec.txid}`));
+    if (rec.kit) row.append(button("btn btn-quiet btn-sm", "Save backup", act(() => backupFlow(idOf(rec)))));
   }
   card.append(row);
   return card;
@@ -368,6 +370,72 @@ async function findFlow() {
   }
 }
 
+async function backupFlow(txid) {
+  const first = byId(txid);
+  if (!first || !first.kit) throw new Error("this vault has no sealed withdrawals to back up yet");
+  await trust(first, ui.session().master, await btc.ready());
+  const rec = byId(txid);
+  if (!(await ui.ask({ tag: tagFor(), title: "Save a vault backup", rows: [["Vault", `${btc.fmt(rec.steps.reduce((n, st) => n + BigInt(st.amount), 0n))} BTC in ${rec.steps.length} part${rec.steps.length > 1 ? "s" : ""}`]], notes: [
+    { text: "The file holds this vault's solved withdrawals, encrypted under your 24 words, and its record signed with a key from them. Load it on another device that has the same words and the parts can be taken out at once, with nothing to solve again." },
+    { text: "Without the file, Find my vaults can still bring the coins back from the words, but it has to solve every part again. The file also shows which addresses are yours, so keep it private.", warn: true },
+  ] }, "Save"))) return;
+  const { progress, solved, ...keep } = rec;
+  const file = { format: "OPEQ quantum vault backup v1", network: rec.net, created: new Date().toISOString(), record: keep };
+  const url = URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], { type: "application/json" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `opeq-quantum-vault-${String(rec.txid).slice(0, 8)}.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  say("bt-qv-ok", "Vault backup saved.");
+}
+
+function pickFile() {
+  return new Promise((res) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "application/json,.json";
+    input.addEventListener("change", () => res(input.files && input.files[0] ? input.files[0] : null), { once: true });
+    input.click();
+  });
+}
+
+async function restoreFlow() {
+  const f = await pickFile();
+  if (!f) return;
+  if (f.size > 2_000_000) throw new Error("this file is too large to be an OPEQ vault backup");
+  let file;
+  try { file = JSON.parse(await f.text()); } catch { throw new Error("this file is not an OPEQ vault backup"); }
+  const rec = file && file.record;
+  if (!file || file.format !== "OPEQ quantum vault backup v1" || !rec || !Array.isArray(rec.steps) || !rec.steps.length || !rec.kit || typeof rec.txid !== "string") throw new Error("this file is not an OPEQ vault backup");
+  if (rec.net !== NETNAME || file.network !== NETNAME) throw new Error(`this backup is for ${file.network === "main" ? "Bitcoin mainnet" : "a test network"}, not this one`);
+  const s = ui.session();
+  const wallet = await btc.ready();
+  if (!(await QVa.verifyRecord(s.master, rec))) throw new Error("this backup is not signed by these words");
+  await trust(rec, s.master, wallet);
+  const back = await QVa.open(rec.kit, s.master);
+  if (back.fundingTxid !== rec.txid || back.withdrawals.length !== rec.steps.length) throw new Error("the sealed withdrawals in this backup do not match its vault");
+  rec.steps.forEach((st, k) => {
+    const w = back.withdrawals[k];
+    if (!w || (rec.wtx && rec.wtx[k] && w.txid !== rec.wtx[k])) throw new Error("the sealed withdrawals in this backup do not match its vault");
+    QVa.check(rec, s.master, k, L.parseTx(L.unhex(w.hex)));
+  });
+  rec.wtx = Object.fromEntries(back.withdrawals.map((w, k) => [k, w.txid]));
+  rec.solved = {};
+  const have = byId(idOf(rec));
+  if (have && have.kit) { say("bt-qv-ok", "This vault is already in this wallet."); return; }
+  if (rec.status === "sealed" && (await onChain(rec, s.master, wallet))) { rec.status = "funded"; rec.fundedAt = rec.fundedAt || Date.now(); rec.withdrawn = rec.withdrawn || {}; }
+  saveRec(rec);
+  await persist();
+  wallet.reserved = reserved();
+  wallet.hold(held());
+  ui.log(`bitcoin quantum vault loaded from a backup: ${rec.txid}`, "ok");
+  say("bt-qv-ok", rec.status === "funded" ? "Vault loaded. Its parts can be taken out with nothing to solve." : "Vault loaded.");
+  paint();
+}
+
 async function cancelFlow(txid) {
   if (running === txid) throw new Error("pause solving first");
   const cur = byId(txid);
@@ -461,6 +529,7 @@ export function init(u, b) {
   $("bt-qv-go").addEventListener("click", act(prepareFlow));
   $("bt-qv-new").addEventListener("click", () => { formOpen = true; paint(); $("bt-qv-amt").focus(); });
   $("bt-qv-find").addEventListener("click", act(findFlow));
+  if ($("bt-qv-load")) $("bt-qv-load").addEventListener("click", act(restoreFlow));
   $("bt-qv-close").addEventListener("click", () => { formOpen = false; paint(); });
   for (const id of ["bt-qv-n", "bt-qv-level"]) $(id).addEventListener("change", estimate);
   document.addEventListener("opeq:pause", () => { if (running) stop = true; });
