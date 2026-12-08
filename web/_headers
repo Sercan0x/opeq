@@ -18,3 +18,9 @@
 /doko.html
   ! Content-Security-Policy
   Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src https://doko.opeq.io; base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'none'
+/explorer
+  ! Content-Security-Policy
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src https://mempool.space https://blockstream.info; base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'none'
+/explorer.html
+  ! Content-Security-Policy
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src https://mempool.space https://blockstream.info; base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'none'
