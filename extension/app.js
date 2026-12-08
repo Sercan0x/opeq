@@ -1000,7 +1000,7 @@ function initRecover() {
     try { onChain = await engine.chainState(record); } catch { onChain = undefined; }
     if (onChain === null) {
       setProgress("r-prog", null);
-      if (!(await ask("This wallet has never been activated on chain. If you expected funds in it, one of the words is probably wrong. Continue anyway?", "Continue"))) return;
+      if (!(await ask("The Solana side of this wallet was never activated. That is normal if you only used it for Bitcoin or EVM networks, which this does not affect. If you expected SOL in it, one of the words is probably wrong. Continue?", "Continue"))) return;
     }
     const existing = await store.get(record.id);
     if (existing) {

@@ -406,7 +406,7 @@ export function init(u) {
   $("bt-trip-go").addEventListener("click", () => ui.guard("bt-err", "bt-ok", recheck));
   $("bt-seal-kit").addEventListener("click", () => ui.guard("bt-err", "bt-ok", saveKit));
   $("bt-max").addEventListener("change", () => { $("bt-amt").disabled = $("bt-max").checked; });
-  QVU.init(u, { fmt, parseBtc, ready: async () => { await fresh(); wallet.reserved = QVU.reserved(); return wallet; }, refresh });
+  QVU.init(u, { fmt, parseBtc, current: () => wallet, ready: async () => { await fresh(); wallet.reserved = QVU.reserved(); return wallet; }, refresh });
   window.addEventListener("storage", (e) => {
     if (e.key === TRIP_KEY) paintTrip();
     if (wallet && wallet.store && e.key === wallet.store.sealKey) paintSeals();

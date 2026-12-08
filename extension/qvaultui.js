@@ -466,6 +466,10 @@ export function init(u, b) {
   document.addEventListener("opeq:pause", () => { if (running) stop = true; });
   window.addEventListener("storage", (e) => {
     if (e.key === GO_KEY) goVault(true);
-    else if (e.key && e.key.startsWith("opeq:btc-qvaults:")) paint();
+    else if (e.key && e.key.startsWith("opeq:btc-qvaults:")) {
+      const w = btc.current && btc.current();
+      if (w) { w.reserved = reserved(); w.hold(held()); }
+      paint();
+    }
   });
 }
