@@ -19,9 +19,24 @@ async function api(request, env, name) {
   return json(404, { error: "not found" });
 }
 
+const EXPLORER_FILES = new Set(["/explorer.html", "/explorer.js", "/explorer.css", "/app.css", "/scan.css"]);
+
+function explorer(request, env, url) {
+  if (request.method !== "GET" && request.method !== "HEAD") return new Response("Method not allowed", { status: 405 });
+  if (url.pathname === "/" || url.pathname === "/explorer" || url.pathname === "/explorer.html") {
+    const inner = new URL(url);
+    inner.pathname = "/explorer.html";
+    return env.ASSETS.fetch(new Request(inner, request));
+  }
+  if (EXPLORER_FILES.has(url.pathname) || url.pathname.startsWith("/lib/") || url.pathname.startsWith("/assets/")) return env.ASSETS.fetch(request);
+  return Response.redirect(`https://opeq.io${url.pathname}${url.search}`, 302);
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (url.hostname === "explorer.opeq.io") return explorer(request, env, url);
+    if (url.pathname === "/explorer" || url.pathname === "/explorer.html") return Response.redirect(`https://explorer.opeq.io/${url.search}`, 301);
     if (url.pathname.startsWith("/api/waitlist/")) return api(request, env, url.pathname.slice("/api/waitlist/".length));
     if (url.pathname === "/waitlist.html" || url.pathname === "/waitlist") return Response.redirect(`${url.origin}/`, 301);
     if (env.ASSETS) return env.ASSETS.fetch(request);
