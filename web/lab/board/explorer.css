@@ -1,0 +1,19 @@
+.probe select { flex: 0 0 auto; font: inherit; font-size: 14px; color: #fff; background: #070b11; border: 1px solid #2e3c50; border-radius: 8px; padding: 0 12px; }
+.ex { margin: 12px 0 0; font-size: 13.5px; color: var(--muted); line-height: 1.6; }
+.link { font: inherit; color: var(--ice); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; margin: 0 0 18px; font-size: 14px; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; color: #fff; font-family: var(--mono); font-size: 13px; overflow-wrap: anywhere; }
+.inp { margin: 14px 0 0; padding: 18px 20px; border-radius: 12px; border: 1px solid var(--rule-2); background: #070b11; }
+.inp.pq { border-color: #2a6a88; background: linear-gradient(#0f2a3a, #0a1a26); }
+.inp.key { border-color: rgba(255, 201, 74, 0.35); }
+.inp h3 { margin: 0 0 6px; font-size: 17px; color: #fff; font-weight: 650; }
+.inp .k { margin: 0 0 6px; font-family: var(--mono); font-size: 12px; letter-spacing: 0.1em; color: var(--muted); }
+.inp.pq .k { color: var(--ice); }
+.inp.key .k { color: var(--gold); }
+.inp p { margin: 6px 0 0; color: var(--text-2); font-size: 14px; line-height: 1.6; }
+.verdict { display: inline-block; margin-top: 10px; padding: 3px 10px; border-radius: 999px; font-family: var(--mono); font-size: 12.5px; border: 1px solid; }
+.verdict.ok { color: var(--green); border-color: rgba(79, 209, 139, 0.5); }
+.verdict.bad { color: var(--red); border-color: rgba(255, 122, 110, 0.5); }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+@media (max-width: 560px) { .probe { flex-wrap: wrap; } .probe select { height: 44px; } }
