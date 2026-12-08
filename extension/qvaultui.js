@@ -293,17 +293,27 @@ async function findFlow() {
   const found = await QVa.findVaults(wallet, s.master, { known, onStep: (i) => say("bt-qv-ok", `Looking for vaults made with these words... ${i + 1}`) });
   say("bt-qv-ok", "");
   if (!found.length) { say("bt-qv-ok", "No other vault parts were found for these words."); return; }
-  const feeRate = Math.max(2, await wallet.api.feeRate());
+  const market = Math.max(2, await wallet.api.feeRate());
   const hot = wallet.freshMany(0, found.length);
-  const recs = found.map((p, i) => QVa.recovered(wallet, s.master, p, hot[i].address, feeRate));
+  const recs = [], rows = [], skipped = [];
+  found.forEach((p, i) => {
+    const cap = Math.floor((Number(p.value) * 0.1) / Q4.WITHDRAW_VBYTES);
+    const rate = Math.max(1, Math.min(market, cap));
+    try {
+      const r = QVa.recovered(wallet, s.master, p, hot[i].address, rate);
+      recs.push(r);
+      rows.push([`Part ${recs.length}`, `${btc.fmt(p.value)} BTC, ${SHORT[p.kind]}, fee inside ${btc.fmt(BigInt(r.steps[0].fee))} BTC (${rate} sat/vB)${p.confirmed ? "" : ", not confirmed yet"}`]);
+    } catch (e) { skipped.push(`${btc.fmt(p.value)} BTC: ${e.message}`); }
+  });
+  if (!recs.length) { say("bt-qv-ok", `Found ${found.length} vault part${found.length > 1 ? "s" : ""}, but none can pay its withdrawal fee: ${skipped.join("; ")}.`); return; }
+  if (skipped.length) rows.push(["Skipped", skipped.join("; ")]);
   const secs = recs.reduce((n, r) => n + EXPECTED[r.kind] / rateOf(), 0);
-  const rows = found.map((p, i) => [`Part ${i + 1}`, `${btc.fmt(p.value)} BTC, ${SHORT[p.kind]}${p.confirmed ? "" : ", not confirmed yet"}`]);
   rows.push(["Solving", `about ${dur(secs)} ${measured() ? "on this computer" : "on a typical laptop graphics card"}`]);
   const notes = [
     { text: "These vault parts were made with your words, but this wallet has no solved withdrawals for them, for example because the vault was set up in another browser. Each part is solved again on this graphics card." },
     { text: "Each part will come out to a fresh address of this wallet. If the other browser still has this vault, do not take the same part out from both.", warn: true },
   ];
-  if (!(await ui.ask({ tag: tagFor(), title: `Found ${found.length} vault part${found.length > 1 ? "s" : ""}`, rows, notes }, "Solve them"))) return;
+  if (!(await ui.ask({ tag: tagFor(), title: `Found ${recs.length} vault part${recs.length > 1 ? "s" : ""}`, rows, notes }, "Solve them"))) return;
   for (const r of recs) saveRec(r);
   wallet.held = held();
   ui.log(`bitcoin quantum vault: ${recs.length} part${recs.length > 1 ? "s" : ""} found from the words`, "ok");
