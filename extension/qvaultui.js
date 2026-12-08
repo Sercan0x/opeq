@@ -131,7 +131,7 @@ function item(rec) {
 }
 
 function summary(list) {
-  if (!list.length) return "Lock bitcoin behind hash puzzles. Opens in a tab.";
+  if (!list.length) return location.protocol === "chrome-extension:" ? "Lock bitcoin behind hash puzzles. Opens in a tab." : "Lock bitcoin behind hash puzzles.";
   if (list.some((r) => r.status === "solving")) return "A vault is being set up. Open it to continue solving.";
   if (list.some((r) => r.status === "sealed")) return "A vault is solved and ready to lock.";
   let amt = 0n, ready = 0;
