@@ -276,7 +276,7 @@ async function solveLoop(txid) {
     if (rec.recovered) { rec.status = "funded"; rec.fundedAt = Date.now(); rec.withdrawn = {}; }
     else rec.status = "sealed";
     saveRec(rec);
-    say("bt-qv-ok", "Every part is solved, checked and sealed. Lock the coins to finish.");
+    say("bt-qv-ok", rec.recovered ? "Solved, checked and sealed. Ready to take out." : "Every part is solved, checked and sealed. Lock the coins to finish.");
   } finally {
     running = null;
     stop = false;
@@ -317,7 +317,6 @@ async function findFlow() {
   for (const r of recs) saveRec(r);
   wallet.held = held();
   ui.log(`bitcoin quantum vault: ${recs.length} part${recs.length > 1 ? "s" : ""} found from the words`, "ok");
-  paint();
   for (const r of recs) { await solveLoop(idOf(r)); if (stop) break; }
 }
 
