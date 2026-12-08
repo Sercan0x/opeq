@@ -231,7 +231,7 @@ body[data-mode="popup"] #e-dock .card { padding: 4px 14px 14px; }
 .qv-sent, .qv-link { color: var(--ice); font-size: 12.5px; text-decoration: none; }
 .qv-sent:hover, .qv-link:hover { text-decoration: underline; }
 .qv-help { margin: 6px 0 0; font-size: 12px; }
-#bt-qv-new { margin: 2px 0 4px; }
+
 .silk-line .chain-slot:empty { display: none; }
 .silk-line .chain-slot:empty + .tag { margin-left: 0; color: var(--text); letter-spacing: 0.12em; }
 .qv-open { display: flex; align-items: center; gap: 12px; width: 100%; margin: 0 0 12px; padding: 13px 16px; border-radius: 14px; border: 1px solid rgba(58, 208, 255, 0.3); background: #0d1520; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
@@ -240,3 +240,4 @@ body[data-mode="popup"] #e-dock .card { padding: 4px 14px 14px; }
 .qv-open b { display: block; font-size: 14px; font-weight: 600; color: #fff; }
 .qv-open small { display: block; margin-top: 2px; font-size: 12px; line-height: 1.4; color: var(--muted); }
 .qv-open::after { content: ""; flex: 0 0 auto; width: 7px; height: 7px; border-right: 1.5px solid var(--ice); border-bottom: 1.5px solid var(--ice); transform: rotate(-45deg); }
+.qv-tools { gap: 8px; margin: 2px 0 4px; flex-wrap: wrap; }

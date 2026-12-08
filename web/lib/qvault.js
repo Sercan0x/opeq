@@ -3,7 +3,7 @@ import * as Q3 from "./qv3.js";
 import * as QV from "./quantum.js";
 import * as L from "./legacy.js";
 import * as S from "./script.js";
-import { unsignedTxid, outputScript } from "./bitcoin.js";
+import { unsignedTxid, outputScript, segwitEncode, NETWORKS } from "./bitcoin.js";
 import { sha256 } from "./sha256.js";
 
 export const KINDS = Object.freeze({
@@ -44,17 +44,58 @@ export async function prepare(wallet, { master, firstIndex, kind, amount, tranch
   };
 }
 
+export const idOf = (rec) => rec.id || rec.txid;
+const indexOf = (rec, k) => (Number.isSafeInteger(rec.steps[k].index) ? rec.steps[k].index : rec.firstIndex + k);
+const voutOf = (rec, k) => (Number.isSafeInteger(rec.steps[k].vout) ? rec.steps[k].vout : k);
+
 export function template(rec, k) {
   const s = rec.steps[k];
-  return { version: 2, locktime: 0, ins: [{ txid: L.unhex(rec.txid).reverse(), vout: k, scriptSig: new Uint8Array(0), sequence: 0, witness: [] }], outs: [{ value: BigInt(s.slice), script: outputScript(s.hot, rec.net) }] };
+  return { version: 2, locktime: 0, ins: [{ txid: L.unhex(rec.txid).reverse(), vout: voutOf(rec, k), scriptSig: new Uint8Array(0), sequence: 0, witness: [] }], outs: [{ value: BigInt(s.slice), script: outputScript(s.hot, rec.net) }] };
+}
+
+export const vaultAddress = (master, index, kind, net) => segwitEncode(NETWORKS[net].hrp, 0, Q4.p2wsh(vaultFor(master, index, kind)).subarray(2));
+
+export async function findVaults(wallet, master, { kinds, gap = 6, max = 200, known = new Set(), onStep } = {}) {
+  const list = (kinds || Object.keys(KINDS)).filter((k) => kindOf(k).scheme === "v4" && !(kindOf(k).params.test && wallet.net === "main") && (kinds || k !== "v4-unit"));
+  const found = [];
+  let empty = 0;
+  for (let index = 0; index < max && empty < gap; index++) {
+    let used = false;
+    for (const kind of list) {
+      const address = vaultAddress(master, index, kind, wallet.net);
+      if (onStep) onStep(index);
+      const st = await wallet.api.address(address);
+      if (!(st.funded > 0)) continue;
+      used = true;
+      const got = await wallet.api.coins(address);
+      for (const c of got.coins) if (!known.has(`${c.txid}:${c.vout}`)) found.push({ kind, index, address, txid: c.txid, vout: c.vout, value: BigInt(c.value), confirmed: !!c.confirmed });
+    }
+    empty = used ? 0 : empty + 1;
+  }
+  return found;
+}
+
+export function recovered(wallet, master, part, hot, feeRate) {
+  const v3 = kindOf(part.kind).scheme === "v3";
+  if (v3) throw new Error("only SegWit vaults can be found from the words for now");
+  const fee = BigInt(Math.ceil(Q4.WITHDRAW_VBYTES * feeRate));
+  const slice = part.value - fee;
+  if (slice < 546n) throw new Error("this vault part is too small to pay its withdrawal fee");
+  return {
+    v: 1, id: `${part.txid}:${part.vout}`, kind: part.kind, net: wallet.net, firstIndex: part.index, txid: part.txid, created: Date.now(), status: "solving", recovered: true,
+    fee: "0", change: null,
+    steps: [{ k: 0, index: part.index, vout: part.vout, amount: String(part.value), slice: String(slice), fee: String(fee), hot }],
+    inputs: [], outputs: [{ value: String(part.value), script: L.hex(lockScript(vaultFor(master, part.index, part.kind), part.kind)) }],
+    solved: {},
+  };
 }
 
 export function check(rec, master, k, tx) {
-  const b = vaultFor(master, rec.firstIndex + k, rec.kind), s = rec.steps[k];
+  const b = vaultFor(master, indexOf(rec, k), rec.kind), s = rec.steps[k];
   const v3 = kindOf(rec.kind).scheme === "v3";
   if (L.hex(lockScript(b, rec.kind)) !== rec.outputs[k].script) throw new Error("this vault does not belong to these words");
   const t = template(rec, k);
-  const ok = tx.version === 2 && tx.ins.length === 1 && L.hex(tx.ins[0].txid) === L.hex(t.ins[0].txid) && tx.ins[0].vout === k && tx.outs.length === 1 && tx.outs[0].value === t.outs[0].value && L.hex(tx.outs[0].script) === L.hex(t.outs[0].script);
+  const ok = tx.version === 2 && tx.ins.length === 1 && L.hex(tx.ins[0].txid) === L.hex(t.ins[0].txid) && tx.ins[0].vout === voutOf(rec, k) && tx.outs.length === 1 && tx.outs[0].value === t.outs[0].value && L.hex(tx.outs[0].script) === L.hex(t.outs[0].script);
   if (!ok) throw new Error(`withdrawal ${k + 1} does not pay the planned amount to the planned address`);
   if (v3) {
     if (tx.ins[0].witness && tx.ins[0].witness.length) throw new Error(`withdrawal ${k + 1} carries witness data it should not have`);
@@ -78,7 +119,7 @@ async function partKey(master) {
   const raw = sha256(enc.encode(PART_TAG), master);
   try { return await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]); } finally { raw.fill(0); }
 }
-const partAad = (rec, k) => enc.encode(`${PART_TAG}|${rec.txid}|${k}`);
+const partAad = (rec, k) => enc.encode(`${PART_TAG}|${rec.id || rec.txid}|${k}`);
 
 export async function sealPart(master, rec, k, hexTx) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
@@ -101,7 +142,7 @@ export async function seal(rec, master) {
     if (!hexTx) throw new Error(`withdrawal ${s.k + 1} is not solved yet`);
     const tx = L.parseTx(L.unhex(hexTx));
     check(rec, master, s.k, tx);
-    return { tx, txid: QV.txid(tx), hex: hexTx, step: { amount: BigInt(s.amount), slice: BigInt(s.slice), fee: BigInt(s.fee) }, fundingTxid: rec.txid, index: rec.firstIndex + s.k };
+    return { tx, txid: QV.txid(tx), hex: hexTx, step: { amount: BigInt(s.amount), slice: BigInt(s.slice), fee: BigInt(s.fee) }, fundingTxid: rec.txid, index: indexOf(rec, s.k) };
   });
   return QV.sealWithdrawals(master, chain, { network: rec.net, scheme: kindOf(rec.kind).scheme, kind: rec.kind });
 }
