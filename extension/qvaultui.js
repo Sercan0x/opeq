@@ -16,10 +16,11 @@ const LABEL = { "v4-88": "88-bit", "v4-96": "96-bit", "v4-test": "test level", "
 const V3_SECONDS = { "v3-124": 60, "v3-132": 80, "v3-140": 14000, "v3-test": 2 };
 const SHORT = { "v4-88": "standard, 88-bit", "v4-96": "strong, 96-bit", "v4-test": "test level", "v4-unit": "unit test", "v3-124": "maximum, 124-bit", "v3-132": "maximum, 132-bit", "v3-140": "maximum, 140-bit", "v3-test": "test level" };
 const isV3 = (kind) => QVa.schemeOf(kind) === "v3";
+const V3_MAINNET = false;
 const RATE_KEY = "opeq:qv-rate";
 const GO_KEY = "opeq:qv-go";
 const DEFAULT_RATE = 3e8;
-let ui = null, btc = null, gpu = null, running = null, stop = false, formOpen = false;
+let ui = null, btc = null, gpu = null, running = null, stop = false, formOpen = false, rateAt = 0;
 const live = { gpu: "", text: "", pct: 0 };
 
 const readJson = (k, f) => { try { const v = JSON.parse(localStorage.getItem(k) || "null"); return v === null ? f : v; } catch { return f; } };
@@ -255,7 +256,7 @@ async function solveLoop(txid) {
           live.text = `Solving part ${step.k + 1} of ${n}, ${(p.rate / 1e6).toFixed(0)} M tries per second. ${tried < exp ? `About ${dur(left)} left on average; luck can make it shorter or longer.` : "Taking longer than average for this part, which is normal; it keeps going."}`;
           const bar = $("bt-qv-bar"); if (bar) bar.style.width = `${live.pct.toFixed(1)}%`;
           say("bt-qv-status", live.text);
-          if (p.tried > 2e8) localStorage.setItem(RATE_KEY, String(Math.round(p.rate)));
+          if (p.tried > 2e8 && Date.now() - rateAt > 30000) { rateAt = Date.now(); localStorage.setItem(RATE_KEY, String(Math.round(p.rate))); }
           if (Date.now() - last > 15000) { last = Date.now(); rec.progress = { ...(rec.progress || {}), [step.k]: tried }; saveRec(rec); }
         },
       });
@@ -343,13 +344,13 @@ async function withdrawFlow(txid, k) {
 export function init(u, b) {
   ui = u; btc = b;
   if ($("bt-qv-open")) {
-    if (location.protocol !== "chrome-extension:") $("bt-qv-open").remove();
+    if (location.protocol !== "chrome-extension:") $("bt-qv-open").addEventListener("click", () => document.dispatchEvent(new CustomEvent("opeq:qvault")));
     else $("bt-qv-open").addEventListener("click", () => { openVaultTab().catch(() => {}); });
   }
   if (!$("bt-qv")) return;
   setTimeout(() => goVault(false), 0);
   const level = $("bt-qv-level");
-  if (NET.mainnet) for (const [v, t] of [["v3-124", "Maximum, 124-bit (sent to a miner directly)"], ["v3-132", "Maximum, 132-bit (sent to a miner directly)"], ["v3-140", "Maximum, 140-bit (sent to a miner directly)"]]) { const o = el("option", null, t); o.value = v; level.append(o); }
+  if (NET.mainnet && V3_MAINNET) for (const [v, t] of [["v3-124", "Maximum, 124-bit (sent to a miner directly)"], ["v3-132", "Maximum, 132-bit (sent to a miner directly)"], ["v3-140", "Maximum, 140-bit (sent to a miner directly)"]]) { const o = el("option", null, t); o.value = v; level.append(o); }
   if (!NET.mainnet) { const o = el("option", null, "Test level, minutes (test network only)"); o.value = "v4-test"; level.append(o); }
   $("bt-qv-go").addEventListener("click", act(prepareFlow));
   $("bt-qv-new").addEventListener("click", () => { formOpen = true; paint(); $("bt-qv-amt").focus(); });

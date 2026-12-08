@@ -48,6 +48,7 @@ REWORD = {
         ("localStorage.", "OPEQ_USB.ls.", None),
     ],
     "btc.js": [("localStorage.", "OPEQ_USB.ls.", None)],
+    "qvaultui.js": [("localStorage.", "OPEQ_USB.ls.", None)],
 }
 
 

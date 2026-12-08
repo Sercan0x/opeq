@@ -208,3 +208,5 @@ body[data-mode="popup"] .balrow .btn:hover { background: rgba(58, 208, 255, 0.1)
 .palert .btn { flex: 0 0 auto; background: var(--red); color: #1d0705; }
 body[data-mode="popup"] .lock-h { display: block !important; }
 body[data-screen="bkeys"] #btc-view > :not(#bt-keys), body[data-screen="bkeys"] .bus, body[data-screen="bkeys"] #w-lock { display: none !important; }
+body:not([data-screen="qvault"]) #bt-qv { display: none !important; }
+body[data-screen="qvault"] #btc-view > :not(#bt-qv), body[data-screen="qvault"] .bus, body[data-screen="qvault"] #w-lock { display: none !important; }

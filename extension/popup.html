@@ -141,6 +141,21 @@
     <p class="hint ev-last hidden" id="bt-last"><span id="bt-last-text"></span> <a id="bt-last-link" rel="noopener noreferrer" target="_blank">View on mempool.space</a></p>
     <button class="qv-open" id="bt-qv-open" type="button"><span><b>Quantum vault</b><small id="bt-qv-open-sub">Lock bitcoin behind hash puzzles. Opens in a tab.</small></span></button>
     <div class="card hidden" id="bt-keys"><p class="hint">Your Bitcoin keys come from the same 24 recovery words as the rest of this wallet.</p><div class="row"><button class="btn btn-quiet btn-sm" id="bt-keys-done" type="button">Done</button></div></div>
+    <div class="card" id="bt-qv">
+      <h2 class="silk"><span>PCIE_Q</span><b>quantum vault</b></h2>
+      <p class="hint">Lock bitcoin behind hash puzzles instead of a key. This computer solves the way out of every part before the coins go in, so taking them out later is instant and needs no server.</p>
+      <div id="bt-qv-list"></div>
+      <p class="ok" id="bt-qv-ok"></p><p class="err" id="bt-qv-err" role="alert"></p>
+      <button class="btn btn-quiet btn-sm hidden" id="bt-qv-new" type="button">+ New vault</button>
+      <div id="bt-qv-form">
+        <label class="f" for="bt-qv-amt">Amount in BTC</label><input type="text" id="bt-qv-amt" inputmode="decimal" autocomplete="off" placeholder="0.01">
+        <label class="f" for="bt-qv-n">Split into parts</label><select id="bt-qv-n"><option>1</option><option selected>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option></select>
+        <p class="hint qv-help">Each part can be taken out on its own later; the rest stays locked.</p>
+        <label class="f" for="bt-qv-level">Security</label><select id="bt-qv-level"><option value="v4-88" selected>Standard, 88-bit</option><option value="v4-96">Strong, 96-bit</option></select>
+        <p class="hint qv-help" id="bt-qv-est"></p>
+        <div class="row"><button class="btn btn-solid" id="bt-qv-go" type="button">Set up vault</button><button class="btn btn-quiet hidden" id="bt-qv-close" type="button">Close</button></div>
+      </div>
+    </div>
     <div class="card" id="bt-send">
       <h2 class="silk"><span>PCIE_B</span><b>send bitcoin</b></h2>
       <label class="f" for="bt-to">To address</label><input type="text" id="bt-to" spellcheck="false" autocomplete="off" placeholder="bc1…">

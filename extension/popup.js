@@ -78,6 +78,7 @@ $("p-back-go").addEventListener("click", () => screen("home"));
 $("p-alert-go").addEventListener("click", () => { const r = $(evmOn() ? "e-refresh" : "w-refresh"); if (r) r.click(); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && body.dataset.screen !== "home" && !document.querySelector("dialog[open]")) screen("home"); });
 document.addEventListener("opeq:view", () => { panel(false); screen("home"); });
+document.addEventListener("opeq:qvault", () => { panel(false); screen("qvault", "Quantum vault"); });
 $("chain-menu").addEventListener("click", () => screen("home"));
 
 function meter(el, left, limit = EXEC_LIMIT) {
