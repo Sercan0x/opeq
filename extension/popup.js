@@ -28,6 +28,7 @@ const evmOn = () => $("v-wallet").classList.contains("evm-mode");
 const walletOpen = () => !$("v-wallet").classList.contains("hidden");
 
 function screen(name, title = "") {
+  if (body.dataset.screen === "bkeys" && name !== "bkeys" && $("k-hide")) $("k-hide").click();
   if (name !== "bkeys") btcKeys(false);
   body.dataset.screen = name;
   $("p-back").classList.toggle("hidden", name === "home");

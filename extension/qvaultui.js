@@ -41,7 +41,7 @@ const byId = (id) => records().find((r) => idOf(r) === id);
 const saveRec = (rec) => { const list = records(); const i = list.findIndex((r) => idOf(r) === idOf(rec)); if (i < 0) list.push(rec); else list[i] = rec; saveAll(list); };
 const nextIndex = () => records().reduce((n, r) => Math.max(n, r.firstIndex + r.steps.length), 0);
 export const reserved = () => QVa.reservedOutpoints(records());
-export const held = () => new Set(records().flatMap((r) => r.steps.map((s) => s.hot)));
+export const held = () => new Set(records().flatMap((r) => [...r.steps.map((s) => s.hot), ...((r.status === "solving" || r.status === "sealed") && r.change ? [r.change] : [])]));
 
 const dur = (sec) => (sec < 2 ? "a moment" : sec < 120 ? `${Math.round(sec)} seconds` : sec < 7200 ? `${Math.round(sec / 60)} minutes` : sec < 172800 ? `${(sec / 3600).toFixed(1)} hours` : `${Math.round(sec / 86400)} days`);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
@@ -53,9 +53,34 @@ const sentOf = (rec, k) => (rec.sent && rec.sent[k]) || (rec.withdrawn && rec.wi
 const solvedCount = (rec) => Object.keys(rec.wtx || {}).length;
 function norm(rec) {
   if (!rec.wtx) rec.wtx = {};
-  for (const [k, v] of Object.entries(rec.solved || {})) if (typeof v === "string" && !rec.wtx[k]) rec.wtx[k] = txidOf(L.parseTx(L.unhex(v)));
+  for (const [k, v] of Object.entries(rec.solved || {})) if (typeof v === "string" && !rec.wtx[k]) { try { rec.wtx[k] = txidOf(L.parseTx(L.unhex(v))); } catch { delete rec.solved[k]; } }
   if (rec.kit) rec.solved = {};
+  if (rec.kit && rec.status === "funded" && rec.steps.every((s) => sentOf(rec, s.k))) delete rec.kit;
   return rec;
+}
+
+async function persist() {
+  const usb = globalThis.OPEQ_USB;
+  if (usb && usb.ls && usb.ls.flush) await usb.ls.flush();
+}
+
+async function trust(rec, master, wallet) {
+  const signed = await QVa.verifyRecord(master, rec);
+  for (const st of rec.steps) {
+    let mine = false;
+    if (Number.isSafeInteger(st.hotIndex)) mine = (await wallet.key(0, st.hotIndex)).address === st.hot;
+    else mine = !!(wallet.view && wallet.view.some((r) => r.address === st.hot));
+    if (!mine) throw new Error("a vault part pays to an address that is not this wallet's; nothing was signed or sent");
+  }
+  if (!signed) { await QVa.signRecord(master, rec); saveRec(rec); }
+}
+
+async function onChain(rec, master, wallet) {
+  if (isV3(rec.kind) || rec.recovered) return false;
+  const st = rec.steps[0];
+  const idx = Number.isSafeInteger(st.index) ? st.index : rec.firstIndex;
+  const a = await wallet.api.address(QVa.vaultAddress(master, idx, rec.kind, rec.net));
+  return a.funded > 0;
 }
 const say = (id, text) => { const e = $(id); if (e) e.textContent = text; };
 const link = (cls, text, href) => { const a = el("a", cls, text); a.href = href; a.target = "_blank"; a.rel = "noopener noreferrer"; return a; };
@@ -192,7 +217,11 @@ async function prepareFlow() {
   const withdrawFeeRate = Math.max(2, feeRate);
   const s = ui.session();
   wallet.reserved = reserved();
-  const rec = await QVa.prepare(wallet, { master: s.master, firstIndex: nextIndex(), kind, amount, tranches, feeRate, withdrawFeeRate });
+  say("bt-qv-ok", "Checking which vault numbers these words already used...");
+  const scan = isV3(kind) ? { maxUsed: -1 } : await QVa.scanVaults(wallet, s.master, {});
+  say("bt-qv-ok", "");
+  const rec = await QVa.prepare(wallet, { master: s.master, firstIndex: Math.max(nextIndex(), scan.maxUsed + 1), kind, amount, tranches, feeRate, withdrawFeeRate });
+  await QVa.signRecord(s.master, rec);
   const rows = [
     ["Into the vault", `${btc.fmt(amount)} BTC`],
     ["Parts", `${tranches}, each comes back to a fresh address of this wallet`],
@@ -209,8 +238,9 @@ async function prepareFlow() {
   ];
   if (!(await ui.ask({ tag: tagFor(), title: "Set up a quantum vault", rows, notes }, "Set up"))) return;
   saveRec(rec);
+  await persist();
   wallet.reserved = reserved();
-  wallet.held = held();
+  wallet.hold(held());
   formOpen = false;
   ui.log(`bitcoin quantum vault set up: ${tranches} parts, locking transaction ${rec.txid} (not sent yet)`, "ok");
   paint();
@@ -222,6 +252,9 @@ async function solveLoop(txid) {
   const s = ui.session();
   let rec = byId(txid);
   if (!rec || rec.status !== "solving") return;
+  await trust(rec, s.master, await btc.ready());
+  for (const [k, v] of Object.entries(rec.solved || {})) if (typeof v === "string") rec.solved[k] = await QVa.sealPart(s.master, rec, Number(k), v);
+  saveRec(rec);
   const v3 = isV3(rec.kind);
   if (gpu && (gpu instanceof V3Gpu) !== v3) gpu = null;
   if (!gpu) gpu = v3 ? await V3Gpu.create() : await V4Gpu.create();
@@ -249,7 +282,7 @@ async function solveLoop(txid) {
           live.text = `Solving part ${step.k + 1} of ${n}, step ${p.stage + 1} of 4, ${(p.rate / 1e6).toFixed(0)} M tries per second.`;
           const bar = $("bt-qv-bar"); if (bar) bar.style.width = `${live.pct.toFixed(1)}%`;
           say("bt-qv-status", live.text);
-          if (Date.now() - last > 15000) { last = Date.now(); rec.progress = { ...(rec.progress || {}), [step.k]: p.nonce }; saveRec(rec); }
+          if (Date.now() - last > (globalThis.OPEQ_USB ? 60000 : 15000)) { last = Date.now(); rec.progress = { ...(rec.progress || {}), [step.k]: p.nonce }; saveRec(rec); }
         } : (p) => {
           const tried = start + p.tried;
           const after = n - before - 1;
@@ -259,13 +292,14 @@ async function solveLoop(txid) {
           const bar = $("bt-qv-bar"); if (bar) bar.style.width = `${live.pct.toFixed(1)}%`;
           say("bt-qv-status", live.text);
           if (p.tried > 2e8 && Date.now() - rateAt > 30000) { rateAt = Date.now(); localStorage.setItem(RATE_KEY, String(Math.round(p.rate))); }
-          if (Date.now() - last > 15000) { last = Date.now(); rec.progress = { ...(rec.progress || {}), [step.k]: tried }; saveRec(rec); }
+          if (Date.now() - last > (globalThis.OPEQ_USB ? 60000 : 15000)) { last = Date.now(); rec.progress = { ...(rec.progress || {}), [step.k]: tried }; saveRec(rec); }
         },
       });
       if (!sol) return;
       const tx = v3 ? Q3.witness(b, sol) : Q4.witness(b, sol);
       QVa.check(rec, s.master, step.k, tx);
       rec = byId(txid);
+      await QVa.verifyRecord(s.master, rec);
       rec.solved[step.k] = await QVa.sealPart(s.master, rec, step.k, QVa.hexOf(tx));
       rec.wtx = { ...(rec.wtx || {}), [step.k]: txidOf(tx) };
       saveRec(rec);
@@ -276,6 +310,7 @@ async function solveLoop(txid) {
     if (rec.recovered) { rec.status = "funded"; rec.fundedAt = Date.now(); rec.withdrawn = {}; }
     else rec.status = "sealed";
     saveRec(rec);
+    await persist();
     say("bt-qv-ok", rec.recovered ? "Solved, checked and sealed. Ready to take out." : "Every part is solved, checked and sealed. Lock the coins to finish.");
   } finally {
     running = null;
@@ -290,22 +325,30 @@ async function findFlow() {
   const known = new Set();
   for (const r of records()) r.steps.forEach((st, k) => known.add(`${r.txid}:${Number.isSafeInteger(st.vout) ? st.vout : k}`));
   say("bt-qv-ok", "Looking for vaults made with these words...");
-  const found = await QVa.findVaults(wallet, s.master, { known, onStep: (i) => say("bt-qv-ok", `Looking for vaults made with these words... ${i + 1}`) });
+  const scan = await QVa.scanVaults(wallet, s.master, { known, onStep: (i) => say("bt-qv-ok", `Looking for vaults made with these words... ${i + 1}`) });
+  const skipped = scan.skipped.map((p) => `${btc.fmt(p.value)} BTC: ${p.why}`);
+  const parts = [];
+  for (const p of scan.found) {
+    try { await QVa.verifyFound(wallet, s.master, p); parts.push(p); } catch (e) { skipped.push(`${btc.fmt(p.value)} BTC: ${e.message}`); }
+  }
   say("bt-qv-ok", "");
-  if (!found.length) { say("bt-qv-ok", "No other vault parts were found for these words."); return; }
+  if (!parts.length) { say("bt-qv-ok", skipped.length ? `No vault part can be taken out: ${skipped.join("; ")}.` : "No other vault parts were found for these words."); return; }
   const market = Math.max(2, await wallet.api.feeRate());
-  const hot = wallet.freshMany(0, found.length);
-  const recs = [], rows = [], skipped = [];
-  found.forEach((p, i) => {
+  const hot = wallet.freshMany(0, parts.length);
+  const recs = [], rows = [];
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i];
     const cap = Math.floor((Number(p.value) * 0.1) / Q4.WITHDRAW_VBYTES);
-    const rate = Math.max(1, Math.min(market, cap));
+    if (cap < 1) { skipped.push(`${btc.fmt(p.value)} BTC: too small to pay its withdrawal fee`); continue; }
+    const rate = Math.min(market, cap);
     try {
-      const r = QVa.recovered(wallet, s.master, p, hot[i].address, rate);
+      const r = QVa.recovered(wallet, s.master, p, hot[i].address, rate, Number.isSafeInteger(hot[i].index) ? hot[i].index : null);
+      await QVa.signRecord(s.master, r);
       recs.push(r);
       rows.push([`Part ${recs.length}`, `${btc.fmt(p.value)} BTC, ${SHORT[p.kind]}, fee inside ${btc.fmt(BigInt(r.steps[0].fee))} BTC (${rate} sat/vB)${p.confirmed ? "" : ", not confirmed yet"}`]);
     } catch (e) { skipped.push(`${btc.fmt(p.value)} BTC: ${e.message}`); }
-  });
-  if (!recs.length) { say("bt-qv-ok", `Found ${found.length} vault part${found.length > 1 ? "s" : ""}, but none can pay its withdrawal fee: ${skipped.join("; ")}.`); return; }
+  }
+  if (!recs.length) { say("bt-qv-ok", `No vault part can be taken out: ${skipped.join("; ")}.`); return; }
   if (skipped.length) rows.push(["Skipped", skipped.join("; ")]);
   const secs = recs.reduce((n, r) => n + EXPECTED[r.kind] / rateOf(), 0);
   rows.push(["Solving", `about ${dur(secs)} ${measured() ? "on this computer" : "on a typical laptop graphics card"}`]);
@@ -315,13 +358,24 @@ async function findFlow() {
   ];
   if (!(await ui.ask({ tag: tagFor(), title: `Found ${recs.length} vault part${recs.length > 1 ? "s" : ""}`, rows, notes }, "Solve them"))) return;
   for (const r of recs) saveRec(r);
-  wallet.held = held();
+  await persist();
+  wallet.hold(held());
   ui.log(`bitcoin quantum vault: ${recs.length} part${recs.length > 1 ? "s" : ""} found from the words`, "ok");
-  for (const r of recs) { await solveLoop(idOf(r)); if (stop) break; }
+  for (const r of recs) {
+    await solveLoop(idOf(r));
+    const now = byId(idOf(r));
+    if (now && now.status === "solving") break;
+  }
 }
 
 async function cancelFlow(txid) {
   if (running === txid) throw new Error("pause solving first");
+  const cur = byId(txid);
+  if (cur && cur.status === "sealed" && (await onChain(cur, ui.session().master, await btc.ready()))) {
+    cur.status = "funded"; cur.fundedAt = cur.fundedAt || Date.now(); cur.withdrawn = cur.withdrawn || {};
+    saveRec(cur); await persist(); paint();
+    throw new Error("these coins are already locked in the vault, so the vault cannot be cancelled; take the parts out instead");
+  }
   if (!(await ui.ask({ tag: tagFor(), title: "Cancel this vault", rows: [], notes: [{ text: "Nothing was sent. The coins held aside go back to your balance and the solved work is discarded." }] }, "Cancel vault"))) return;
   saveAll(records().filter((r) => idOf(r) !== txid));
   const wallet = await btc.ready();
@@ -334,6 +388,14 @@ async function fundFlow(txid) {
   const s = ui.session();
   const rec = byId(txid);
   if (!rec || rec.status !== "sealed") return;
+  const walletT = await btc.ready();
+  await trust(rec, s.master, walletT);
+  if (await onChain(rec, s.master, walletT)) {
+    rec.status = "funded"; rec.fundedAt = rec.fundedAt || Date.now(); rec.withdrawn = rec.withdrawn || {};
+    saveRec(rec); await persist(); paint();
+    say("bt-qv-ok", "These coins were already locked in the vault.");
+    return;
+  }
   const back = await QVa.open(rec.kit, s.master);
   if (back.fundingTxid !== rec.txid || back.withdrawals.length !== rec.steps.length) throw new Error("the sealed withdrawals do not match this vault");
   rec.steps.forEach((st) => {
@@ -350,6 +412,7 @@ async function fundFlow(txid) {
   await wallet.broadcast(tx, { private: isV3(rec.kind) });
   rec.status = "funded"; rec.fundedAt = Date.now(); rec.withdrawn = {};
   saveRec(rec);
+  await persist();
   wallet.reserved = reserved();
   ui.log(`bitcoin quantum vault locked: ${tx.txid}`, "ok");
   say("bt-qv-ok", "Coins locked in the vault.");
@@ -361,9 +424,12 @@ async function withdrawFlow(txid, k) {
   const s = ui.session();
   const rec = byId(txid);
   if (!rec || rec.status !== "funded") return;
+  await trust(rec, s.master, await btc.ready());
   const back = await QVa.open(rec.kit, s.master);
   const w = back.withdrawals[k];
   const st = rec.steps[k];
+  if (back.fundingTxid !== rec.txid || !w || w.txid !== rec.wtx[k]) throw new Error("the sealed withdrawal does not match this vault part; nothing was sent");
+  QVa.check(rec, s.master, k, L.parseTx(L.unhex(w.hex)));
   if (!(await ui.ask({ tag: tagFor(), title: `Take out part ${k + 1}, ${btc.fmt(BigInt(st.slice))} BTC`, rows: [["To your address", st.hot, true], ["Fee already inside", `${btc.fmt(BigInt(st.fee))} BTC`]], notes: [{ text: isV3(rec.kind) ? "This part was solved and sealed at setup, so nothing is computed now. It goes straight to MARA Slipstream and confirms when that pool mines a block, often within a few hours." : (rec.recovered ? "This part was solved again when it was found, so nothing is computed now." : "This part was solved and sealed at setup, so nothing is computed now.") }] }, "Take out"))) return;
   const wallet = await btc.ready();
   let id = w.txid;
@@ -375,6 +441,7 @@ async function withdrawFlow(txid, k) {
   rec.withdrawn = { ...(rec.withdrawn || {}), [k]: Date.now() };
   rec.sent = { ...(rec.sent || {}), [k]: id };
   saveRec(rec);
+  await persist();
   ui.log(`bitcoin quantum vault part ${k + 1} taken out: ${id}`, "ok");
   say("bt-qv-ok", `Part ${k + 1} sent.`);
   paint();
@@ -396,6 +463,7 @@ export function init(u, b) {
   $("bt-qv-find").addEventListener("click", act(findFlow));
   $("bt-qv-close").addEventListener("click", () => { formOpen = false; paint(); });
   for (const id of ["bt-qv-n", "bt-qv-level"]) $(id).addEventListener("change", estimate);
+  document.addEventListener("opeq:pause", () => { if (running) stop = true; });
   window.addEventListener("storage", (e) => {
     if (e.key === GO_KEY) goVault(true);
     else if (e.key && e.key.startsWith("opeq:btc-qvaults:")) paint();

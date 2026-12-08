@@ -53,7 +53,7 @@ export function canaries(net = "main") {
 export async function check(api, net = "main", strict = false) {
   const out = { canaryMoved: [], earlyMoved: [], errors: 0, at: Date.now() };
   for (const c of canaries(net)) {
-    try { const st = await api.address(c.address, strict); if (st.spent > 0) out.canaryMoved.push(c.address); }
+    try { const st = await api.address(c.address, strict); if (st.spent > 0) out.canaryMoved.push(c.address); else if (st.complete === false) out.errors++; }
     catch { out.errors++; }
   }
   if (net === "main") {

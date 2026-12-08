@@ -82,5 +82,18 @@ ok(txR.ins[0].vout === 3 && QVa.check(rr, master, 0, txR), "a found part is solv
 rr.solved[0] = await QVa.sealPart(master, rr, 0, QVa.hexOf(txR));
 const kitR = await QVa.seal(rr, master);
 ok((await QVa.open(kitR, master)).withdrawals[0].hex === QVa.hexOf(txR), "a found part seals into its own kit");
+const signedRec = await QVa.signRecord(master, structuredClone(rec));
+ok(await QVa.verifyRecord(master, signedRec), "a signed vault record verifies");
+const forged = structuredClone(signedRec); forged.steps[1].hot = addr(9);
+let fe = null; try { await QVa.verifyRecord(master, forged); } catch (e) { fe = e.message; }
+ok(!!fe, "a record whose destination was changed outside the wallet is refused");
+const fee2 = structuredClone(signedRec); fee2.steps[0].slice = "1000";
+let fe2 = null; try { await QVa.verifyRecord(master, fee2); } catch (e) { fe2 = e.message; }
+ok(!!fe2, "a record whose amounts were changed is refused");
+ok((await QVa.verifyRecord(master, { ...signedRec, mac: undefined })) === false, "an unsigned older record is reported as unsigned");
+const dusty = new Map([[QVa.vaultAddress(master, 1, "v4-unit", "signet"), { spent: 1, coins: [{ txid: "aa".repeat(32), vout: 0, value: 900_000n, confirmed: true }] }], [QVa.vaultAddress(master, 3, "v4-unit", "signet"), { spent: 0, coins: [{ txid: "bb".repeat(32), vout: 0, value: 5_000n, confirmed: true }] }], [QVa.vaultAddress(master, 22, "v4-unit", "signet"), { spent: 0, coins: [{ txid: "cc".repeat(32), vout: 0, value: 600_000n, confirmed: true }] }]]);
+const dw = { net: "signet", api: { address: async (a) => ({ funded: dusty.has(a) ? 1 : 0, spent: dusty.has(a) ? dusty.get(a).spent : 0 }), coins: async (a) => ({ coins: dusty.has(a) ? dusty.get(a).coins : [], agreed: true, complete: true }) } };
+const sc = await QVa.scanVaults(dw, master, { kinds: ["v4-unit"] });
+ok(sc.found.length === 1 && sc.found[0].index === 22 && sc.skipped.length === 2 && sc.maxUsed === 22, "a reused vault address and a dust coin are skipped, a part 18 empty indices later is still found, and the highest used index is reported");
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

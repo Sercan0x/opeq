@@ -420,10 +420,21 @@ function bind() {
   };
   const close = (focus) => { hide("chain-menu", true); btn.setAttribute("aria-expanded", "false"); document.removeEventListener("pointerdown", outside, true); if (focus) btn.focus(); };
   const outside = (e) => { if (!$("chainbar").contains(e.target)) close(false); };
+  let queued = null, queueTimer = null;
   const choose = (v, keyboard) => {
     close(keyboard);
-    if (v === picked) return;
-    if (ui.busy()) { setTimeout(() => choose(v, false), 400); return; }
+    if (v === picked) { queued = null; return; }
+    if (ui.busy()) {
+      queued = v;
+      if (!queueTimer) queueTimer = setInterval(() => {
+        if (!queued || !ui.session()) { clearInterval(queueTimer); queueTimer = null; queued = null; return; }
+        if (ui.busy()) return;
+        clearInterval(queueTimer); queueTimer = null;
+        const next = queued; queued = null;
+        choose(next, false);
+      }, 400);
+      return;
+    }
     picked = v;
     try { localStorage.setItem(CHAIN_KEY, v); } catch {}
     $("e-ok").textContent = $("e-err").textContent = "";

@@ -13,7 +13,7 @@ const SEAL_WAIT = 3600000;
 const SEAL_BATCH = 6;
 const CONFIRM_BATCH = 6;
 let sealErr = "", chainApi = null;
-let ui = null, wallet = null, vault = null, loading = null, refreshing = null;
+let ui = null, wallet = null, vault = null, loading = null;
 
 const hide = (id, on) => $(id).classList.toggle("hidden", on);
 export const fmt = (sats) => {
@@ -116,7 +116,7 @@ export async function open() {
       w.store = storeFor(s.id);
       w.sync();
       w.reserved = QVU.reserved();
-      w.held = QVU.held();
+      w.hold(QVU.held());
       wallet = w; vault = s.id;
       QVU.paint();
     } finally { hide("bt-load", true); }
@@ -247,9 +247,11 @@ async function saveKit() {
 }
 
 async function refresh() {
-  if (refreshing) return refreshing;
-  refreshing = scanAndPaint();
-  try { return await refreshing; } finally { refreshing = null; }
+  const w = wallet;
+  if (!w) return;
+  if (w.refreshing) return w.refreshing;
+  w.refreshing = scanAndPaint();
+  try { return await w.refreshing; } finally { w.refreshing = null; }
 }
 
 async function scanAndPaint() {

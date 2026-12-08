@@ -84,9 +84,11 @@ def build(src, out):
         evm = f.read()
     with open(os.path.join(app, "btc.js"), encoding="utf-8") as f:
         btc = f.read()
+    with open(os.path.join(app, "qvaultui.js"), encoding="utf-8") as f:
+        qv = f.read()
     for left in ("chrome.storage.local", "localStorage", "new IdbStore("):
-        if left in code or left in evm or left in btc:
-            raise SystemExit(f"app.js, evm.js or btc.js still uses {left}")
+        if left in code or left in evm or left in btc or left in qv:
+            raise SystemExit(f"app.js, evm.js, btc.js or qvaultui.js still uses {left}")
     with open(os.path.join(app, "opeq.ps1"), encoding="utf-8") as f:
         ps = f.read()
     with open(os.path.join(app, "opeq.ps1"), "w", encoding="utf-8-sig", newline="\r\n") as f:

@@ -141,7 +141,7 @@ export async function info(token) {
 }
 
 export class LastSeen {
-  constructor(file) { this.file = file; this.ahead = new Map(); this.last = new Map(); }
+  constructor(file) { this.file = file; this.ahead = new Map(); this.last = new Map(); this.queue = Promise.resolve(); this.failed = null; }
   getItem(k) {
     if (this.ahead.has(k)) return this.ahead.get(k);
     const v = this.file.cache.local["ls:" + k];
@@ -152,7 +152,13 @@ export class LastSeen {
     this.ahead.set(k, v);
     this.last.set(k, mark);
     const done = () => { if (this.last.get(k) === mark) { this.last.delete(k); this.ahead.delete(k); } };
-    this.file.change((d) => { if (v === null) delete d.local["ls:" + k]; else d.local["ls:" + k] = v; }).then(done, done);
+    const write = () => this.file.change((d) => { if (v === null) delete d.local["ls:" + k]; else d.local["ls:" + k] = v; });
+    const p = write().catch(() => new Promise((r) => setTimeout(r, 1500)).then(write)).then(done, (e) => { this.failed = e; });
+    this.queue = this.queue.then(() => p);
+  }
+  async flush() {
+    await this.queue;
+    if (this.failed) { const e = this.failed; this.failed = null; throw new Error(`the USB did not save the last change (${(e && e.message) || e}); keep this window open and try again`); }
   }
   setItem(k, v) { this.put(k, String(v)); }
   removeItem(k) { this.put(k, null); }

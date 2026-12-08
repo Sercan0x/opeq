@@ -285,7 +285,7 @@ export class Esplora {
     this.pace = pace;
   }
   async raw(path) {
-    let last = "could not reach the Bitcoin network service";
+    let last = "could not reach the Bitcoin network service", down = false;
     for (let attempt = 0; attempt < 4; attempt++) {
       let r = null;
       try { r = await fetch(this.base + path, { redirect: "error", signal: AbortSignal.timeout(15000) }); } catch { r = null; }
@@ -293,10 +293,11 @@ export class Esplora {
       if (r && r.status === 429) this.hit = Date.now();
       if (r && r.status !== 429 && r.status < 500) { const e = new Error(`the Bitcoin network service answered ${r.status}`); e.status = r.status; throw e; }
       last = r ? `the Bitcoin network service answered ${r.status}` : last;
+      down = !r || r.status === 429 || r.status === 503;
       if (!r && attempt >= 1) break;
       await new Promise((res) => setTimeout(res, 800 * (attempt + 1)));
     }
-    this.down = Date.now();
+    if (down) this.down = Date.now();
     throw new Error(`${last}; try again in a minute`);
   }
   async get(path, max = 65536) {
@@ -400,7 +401,10 @@ export class Network {
   }
   async feeRate() {
     const all = await this.both((e) => e.feeRate()).catch(() => { throw new Error("could not get a fee rate from the Bitcoin network; try again in a minute"); });
-    return Math.min(Math.ceil(Math.max(...all)), MAX_FEE_RATE);
+    let rate = Math.ceil(Math.max(...all));
+    if (all.length === this.list.length) this.agreedFee = rate;
+    else if (this.agreedFee) rate = Math.max(rate, this.agreedFee);
+    return Math.min(rate, MAX_FEE_RATE);
   }
   async broadcast(txhex) {
     const errs = [];
@@ -413,7 +417,10 @@ export class Network {
     const r = await this.each((e) => e.get(`/tx/${txid}/outspend/${vout}`));
     const ok = r.filter((x) => x.ok).map((x) => x.value);
     if (!ok.length || (strict && ok.length !== r.length)) throw (r.find((x) => !x.ok) || {}).error || new Error("could not reach the Bitcoin network");
-    return strict ? ok.every((j) => j && j.spent === true) : ok.some((j) => j && j.spent === true);
+    if (strict) return ok.every((j) => j && j.spent === true);
+    if (ok.some((j) => j && j.spent === true)) return true;
+    if (ok.length !== r.length) throw new Error("only one Bitcoin network service answered");
+    return false;
   }
   async blockRoot(height) {
     const r = await this.each((e) => e.blockRoot(height));
@@ -531,12 +538,14 @@ export class BtcWallet {
     const out = [];
     const BATCH = 3;
     const pendingChange = new Set(this.pending.map((p) => p.change).filter(Boolean));
+    let complete = true;
     for (const branch of [0, 1]) {
       let empty = 0;
       for (let i = 0; empty < GAP[branch] && i < MAX_SCAN; i += BATCH) {
         const keys = await Promise.all(Array.from({ length: BATCH }, (_, j) => this.key(branch, i + j)));
         const stats = await Promise.all(keys.map((k) => this.api.address(k.address)));
         keys.forEach((k, j) => {
+          if (stats[j].complete === false) complete = false;
           const st = stats[j], used = st.funded > 0 || pendingChange.has(k.address) || this.revealed.has(k.address) || (this.held && this.held.has(k.address));
           if (empty < GAP[branch]) { empty = used ? 0 : empty + 1; out.push({ branch, index: i + j, address: k.address, funded: st.funded, spent: st.spent, used, coins: [], balance: 0n, incoming: 0n, exposed: false, disputed: false, unavailable: false }); }
         });
@@ -555,7 +564,7 @@ export class BtcWallet {
       for (const c of r.coins) live.add(`${c.txid}:${c.vout}`);
       if (this.api.pace) await new Promise((res) => setTimeout(res, this.api.pace));
     }
-    const dropped = new Set(unsure.size ? [] : this.pending.filter((p) => !p.inputs.some((o) => live.has(o))).map((p) => p.txid));
+    const dropped = new Set(unsure.size || !complete ? [] : this.pending.filter((p) => !p.inputs.some((o) => live.has(o))).map((p) => p.txid));
     if (dropped.size) {
       this.pending = this.pending.filter((p) => !dropped.has(p.txid));
       if (this.store) this.store.savePending(this.cleanPending(this.store.loadPending()).filter((p) => !dropped.has(p.txid)));
@@ -582,6 +591,11 @@ export class BtcWallet {
   }
 
   receiveAddress() { return this.fresh(0).address; }
+
+  hold(addresses) {
+    this.held = new Set(addresses);
+    if (this.view) for (const r of this.view) if (this.held.has(r.address)) r.used = true;
+  }
 
   balance() {
     if (!this.view) throw new Error("scan the wallet first");

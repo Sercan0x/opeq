@@ -359,7 +359,7 @@ function rekeyWarn(left) {
 async function guard(errId, okId, fn) {
   if (busy) return;
   busy = true;
-  const buttons = [...document.querySelectorAll(".rig button, .pmain button, #p-panel button")].filter((b) => !b.closest("#p-sheet, #p-back, #chainbar, #bt-qv-open"));
+  const buttons = [...document.querySelectorAll(".rig button, .pmain button, #p-panel button")].filter((b) => !b.closest("#p-sheet, #p-back, #chainbar, #bt-qv-open, #w-lock"));
   buttons.forEach((b) => (b.disabled = true));
   if (errId) $(errId).textContent = "";
   if (okId) $(okId).textContent = "";
@@ -876,7 +876,11 @@ function lockVault(reason) {
 function initAutoLock() {
   let kept = 0;
   const touch = () => {
-    if (session && !busy && Date.now() - lastActive > IDLE_MS) { lockVault("Locked after 10 minutes without activity."); return; }
+    if (session && Date.now() - lastActive > IDLE_MS) {
+      if (!busy) { lockVault("Locked after 10 minutes without activity."); return; }
+      lockDue = true;
+      return;
+    }
     lastActive = Date.now();
     if (session && lastActive - kept > 20000) { kept = lastActive; keep.touch(); }
   };
@@ -909,7 +913,8 @@ function initAutoLock() {
       if (current) openVault(current); else show("v-welcome");
       return;
     }
-    if (!session || busy) return;
+    if (!session) return;
+    if (busy) { if (Date.now() - lastActive > IDLE_MS) lockDue = true; return; }
     if (Date.now() - lastActive > IDLE_MS) lockVault("Locked after 10 minutes without activity.");
   }, 15000);
 }
@@ -1082,7 +1087,11 @@ async function solCheck(lamports) {
 function initWallet() {
   $("w-copy").addEventListener("click", (e) => copyTo(e.currentTarget, session.id, "address copied"));
   $("w-refresh").addEventListener("click", () => guard(null, null, refreshWallet));
-  $("w-lock").addEventListener("click", () => lockVault(""));
+  $("w-lock").addEventListener("click", () => {
+    if (!busy) { lockVault(""); return; }
+    lockDue = true;
+    document.dispatchEvent(new CustomEvent("opeq:pause"));
+  });
   $("v-copy").addEventListener("click", (e) => copyTo(e.currentTarget, session.id, "address copied"));
   const copyFee = (e) => copyTo(e.currentTarget, engine.payer.address, "fee key address copied");
   $("fee-copy").addEventListener("click", copyFee);
@@ -1508,7 +1517,7 @@ async function init() {
     const pick = all.find((r) => r.id === lastVault()) || all[all.length - 1];
     openVault(pick.id);
   } else { show("v-welcome"); setDrive("idle", "no wallet yet"); }
-  if (!POPUP) window.addEventListener("beforeunload", (e) => { if (busy) { e.preventDefault(); e.returnValue = ""; } });
+  if (!POPUP || globalThis.OPEQ_USB) window.addEventListener("beforeunload", (e) => { if (busy) { e.preventDefault(); e.returnValue = ""; } });
 }
 
 init();

@@ -37,7 +37,7 @@ export async function prepare(wallet, { master, firstIndex, kind, amount, tranch
   return {
     v: 1, kind, net: wallet.net, firstIndex, txid, created: Date.now(), status: "solving",
     fee: String(plan.fee), change: plan.change,
-    steps: planned.steps.map((s) => ({ k: s.k, amount: String(s.amount), slice: String(s.slice), fee: String(s.fee), hot: hotRows[s.k].address })),
+    steps: planned.steps.map((s) => ({ k: s.k, amount: String(s.amount), slice: String(s.slice), fee: String(s.fee), hot: hotRows[s.k].address, hotIndex: Number.isSafeInteger(hotRows[s.k].index) ? hotRows[s.k].index : null })),
     inputs: plan.inputs.map((i) => ({ txid: i.txid, vout: i.vout, value: String(i.value), address: i.address, branch: i.branch, index: i.index })),
     outputs: plan.outputs.map((o) => ({ value: String(o.value), script: L.hex(o.script) })),
     solved: {},
@@ -55,10 +55,12 @@ export function template(rec, k) {
 
 export const vaultAddress = (master, index, kind, net) => segwitEncode(NETWORKS[net].hrp, 0, Q4.p2wsh(vaultFor(master, index, kind)).subarray(2));
 
-export async function findVaults(wallet, master, { kinds, gap = 6, max = 200, known = new Set(), onStep } = {}) {
+export const MIN_PART = 20000n;
+
+export async function scanVaults(wallet, master, { kinds, gap = 20, max = 400, known = new Set(), onStep } = {}) {
   const list = (kinds || Object.keys(KINDS)).filter((k) => kindOf(k).scheme === "v4" && !(kindOf(k).params.test && wallet.net === "main") && (kinds || k !== "v4-unit"));
-  const found = [];
-  let empty = 0;
+  const found = [], skipped = [], seen = new Set();
+  let empty = 0, maxUsed = -1;
   for (let index = 0; index < max && empty < gap; index++) {
     let used = false;
     for (const kind of list) {
@@ -67,15 +69,54 @@ export async function findVaults(wallet, master, { kinds, gap = 6, max = 200, kn
       const st = await wallet.api.address(address);
       if (!(st.funded > 0)) continue;
       used = true;
+      maxUsed = Math.max(maxUsed, index);
       const got = await wallet.api.coins(address);
-      for (const c of got.coins) if (!known.has(`${c.txid}:${c.vout}`)) found.push({ kind, index, address, txid: c.txid, vout: c.vout, value: BigInt(c.value), confirmed: !!c.confirmed });
+      const coins = got.coins.filter((c) => !known.has(`${c.txid}:${c.vout}`) && !seen.has(`${c.txid}:${c.vout}`));
+      if (!coins.length) continue;
+      if (st.spent > 0 || got.coins.length > 1) {
+        skipped.push({ kind, index, address, value: coins.reduce((n, c) => n + BigInt(c.value), 0n), why: "this vault address was already spent from or holds more than one coin; taking out another coin would reveal more of its secrets" });
+        coins.forEach((c) => seen.add(`${c.txid}:${c.vout}`));
+        continue;
+      }
+      const c = coins[0];
+      seen.add(`${c.txid}:${c.vout}`);
+      if (BigInt(c.value) < MIN_PART) { skipped.push({ kind, index, address, value: BigInt(c.value), why: "too small to be worth solving" }); continue; }
+      found.push({ kind, index, address, txid: c.txid, vout: c.vout, value: BigInt(c.value), confirmed: !!c.confirmed });
     }
     empty = used ? 0 : empty + 1;
   }
-  return found;
+  return { found, skipped, maxUsed };
 }
 
-export function recovered(wallet, master, part, hot, feeRate) {
+export async function findVaults(wallet, master, opts = {}) { return (await scanVaults(wallet, master, opts)).found; }
+
+export async function verifyFound(wallet, master, part) {
+  const raw = L.unhex(await wallet.api.txHex(part.txid));
+  const tx = L.parseTx(raw);
+  if (QV.txid(tx) !== part.txid) throw new Error("the coin server sent a transaction that does not match its id");
+  const out = tx.outs[part.vout];
+  const want = L.hex(Q4.p2wsh(vaultFor(master, part.index, part.kind)));
+  if (!out || L.hex(out.script) !== want || out.value !== part.value) throw new Error("the coin server's answer does not match the transaction on chain");
+  return true;
+}
+
+const REC_TAG = "OPEQ Quantum record v1";
+async function recKey(master) {
+  const raw = sha256(enc.encode(REC_TAG), master);
+  try { return await crypto.subtle.importKey("raw", raw, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]); } finally { raw.fill(0); }
+}
+const fixed = (rec) => JSON.stringify([rec.v, rec.id || null, rec.txid, rec.kind, rec.net, rec.firstIndex, !!rec.recovered, rec.change || null, rec.fee,
+  rec.steps.map((s) => [s.k, s.index ?? null, s.vout ?? null, s.amount, s.slice, s.fee, s.hot, s.hotIndex ?? null]),
+  (rec.inputs || []).map((i) => [i.txid, i.vout, i.value, i.address, i.branch, i.index]), (rec.outputs || []).map((o) => [o.value, o.script])]);
+async function macOf(master, rec) { return L.hex(new Uint8Array(await crypto.subtle.sign("HMAC", await recKey(master), enc.encode(fixed(rec))))); }
+export async function signRecord(master, rec) { rec.mac = await macOf(master, rec); return rec; }
+export async function verifyRecord(master, rec) {
+  if (!rec.mac) return false;
+  if (rec.mac !== (await macOf(master, rec))) throw new Error("this vault record was changed outside the wallet; nothing was signed or sent");
+  return true;
+}
+
+export function recovered(wallet, master, part, hot, feeRate, hotIndex = null) {
   const v3 = kindOf(part.kind).scheme === "v3";
   if (v3) throw new Error("only SegWit vaults can be found from the words for now");
   const fee = BigInt(Math.ceil(Q4.WITHDRAW_VBYTES * feeRate));
@@ -84,7 +125,7 @@ export function recovered(wallet, master, part, hot, feeRate) {
   return {
     v: 1, id: `${part.txid}:${part.vout}`, kind: part.kind, net: wallet.net, firstIndex: part.index, txid: part.txid, created: Date.now(), status: "solving", recovered: true,
     fee: "0", change: null,
-    steps: [{ k: 0, index: part.index, vout: part.vout, amount: String(part.value), slice: String(slice), fee: String(fee), hot }],
+    steps: [{ k: 0, index: part.index, vout: part.vout, amount: String(part.value), slice: String(slice), fee: String(fee), hot, hotIndex }],
     inputs: [], outputs: [{ value: String(part.value), script: L.hex(lockScript(vaultFor(master, part.index, part.kind), part.kind)) }],
     solved: {},
   };
