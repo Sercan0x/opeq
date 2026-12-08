@@ -402,14 +402,27 @@ function pickFile() {
   });
 }
 
+const KEEP = ["v", "id", "kind", "net", "firstIndex", "txid", "created", "recovered", "fee", "change", "steps", "inputs", "outputs", "mac", "kit", "wtx"];
+const STEP_KEEP = ["k", "index", "vout", "amount", "slice", "fee", "hot", "hotIndex"];
+
+function cleanRecord(r) {
+  if (!r || typeof r !== "object" || !Array.isArray(r.steps) || !r.steps.length || r.steps.length > 10 || !Array.isArray(r.outputs) || !(Array.isArray(r.inputs) || r.recovered)) throw new Error("this file is not an OPEQ vault backup");
+  if (typeof r.txid !== "string" || !/^[0-9a-f]{64}$/.test(r.txid) || !QVa.KINDS[r.kind] || typeof r.mac !== "string" || !r.kit || typeof r.kit !== "object") throw new Error("this file is not an OPEQ vault backup");
+  const out = {};
+  for (const k of KEEP) if (Object.prototype.hasOwnProperty.call(r, k)) out[k] = r[k];
+  out.steps = r.steps.map((st) => { const o = {}; for (const k of STEP_KEEP) if (Object.prototype.hasOwnProperty.call(st, k)) o[k] = st[k]; return o; });
+  if (!Array.isArray(out.inputs)) out.inputs = [];
+  return out;
+}
+
 async function restoreFlow() {
   const f = await pickFile();
   if (!f) return;
   if (f.size > 2_000_000) throw new Error("this file is too large to be an OPEQ vault backup");
   let file;
   try { file = JSON.parse(await f.text()); } catch { throw new Error("this file is not an OPEQ vault backup"); }
-  const rec = file && file.record;
-  if (!file || file.format !== "OPEQ quantum vault backup v1" || !rec || !Array.isArray(rec.steps) || !rec.steps.length || !rec.kit || typeof rec.txid !== "string") throw new Error("this file is not an OPEQ vault backup");
+  if (!file || file.format !== "OPEQ quantum vault backup v1") throw new Error("this file is not an OPEQ vault backup");
+  const rec = cleanRecord(file.record);
   if (rec.net !== NETNAME || file.network !== NETNAME) throw new Error(`this backup is for ${file.network === "main" ? "Bitcoin mainnet" : "a test network"}, not this one`);
   const s = ui.session();
   const wallet = await btc.ready();
@@ -419,20 +432,24 @@ async function restoreFlow() {
   if (back.fundingTxid !== rec.txid || back.withdrawals.length !== rec.steps.length) throw new Error("the sealed withdrawals in this backup do not match its vault");
   rec.steps.forEach((st, k) => {
     const w = back.withdrawals[k];
-    if (!w || (rec.wtx && rec.wtx[k] && w.txid !== rec.wtx[k])) throw new Error("the sealed withdrawals in this backup do not match its vault");
+    if (!w) throw new Error("the sealed withdrawals in this backup do not match its vault");
     QVa.check(rec, s.master, k, L.parseTx(L.unhex(w.hex)));
   });
   rec.wtx = Object.fromEntries(back.withdrawals.map((w, k) => [k, w.txid]));
   rec.solved = {};
+  rec.withdrawn = {};
+  rec.sent = {};
   const have = byId(idOf(rec));
-  if (have && have.kit) { say("bt-qv-ok", "This vault is already in this wallet."); return; }
-  if (rec.status === "sealed" && (await onChain(rec, s.master, wallet))) { rec.status = "funded"; rec.fundedAt = rec.fundedAt || Date.now(); rec.withdrawn = rec.withdrawn || {}; }
+  if (have && (have.kit || have.status !== "solving")) { say("bt-qv-ok", "This vault is already in this wallet."); return; }
+  rec.status = rec.recovered || (await onChain(rec, s.master, wallet)) ? "funded" : "sealed";
+  if (rec.status === "funded") rec.fundedAt = Date.now();
   saveRec(rec);
   await persist();
+  if (!byId(idOf(rec))) throw new Error("the backup could not be saved in this browser");
   wallet.reserved = reserved();
   wallet.hold(held());
   ui.log(`bitcoin quantum vault loaded from a backup: ${rec.txid}`, "ok");
-  say("bt-qv-ok", rec.status === "funded" ? "Vault loaded. Its parts can be taken out with nothing to solve." : "Vault loaded.");
+  say("bt-qv-ok", rec.status === "funded" ? "Vault loaded. Its parts can be taken out with nothing to solve." : "Vault loaded. Lock the coins to finish, or cancel it.");
   paint();
 }
 

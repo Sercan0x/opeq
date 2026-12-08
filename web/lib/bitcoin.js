@@ -579,7 +579,7 @@ export class BtcWallet {
       r.balance = r.coins.reduce((n, c) => n + c.value, 0n);
       r.exposed = (r.spent > 0 || this.revealed.has(r.address)) && (r.balance > 0n || r.incoming > 0n);
     }
-    if ((this.signs || 0) !== signedBefore) {
+    {
       const change = new Set(this.pending.map((p) => p.change).filter(Boolean));
       for (const r of out) if (change.has(r.address)) r.used = true;
     }

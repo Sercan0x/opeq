@@ -107,7 +107,7 @@ async function recKey(master) {
 }
 const fixed = (rec) => JSON.stringify([rec.v, rec.id || null, rec.txid, rec.kind, rec.net, rec.firstIndex, !!rec.recovered, rec.change || null, rec.fee,
   rec.steps.map((s) => [s.k, s.index ?? null, s.vout ?? null, s.amount, s.slice, s.fee, s.hot, s.hotIndex ?? null]),
-  (rec.inputs || []).map((i) => [i.txid, i.vout, i.value, i.address, i.branch, i.index]), (rec.outputs || []).map((o) => [o.value, o.script])]);
+  rec.inputs == null ? null : rec.inputs.map((i) => [i.txid, i.vout, i.value, i.address, i.branch, i.index]), rec.outputs == null ? null : rec.outputs.map((o) => [o.value, o.script])]);
 async function macOf(master, rec) { return L.hex(new Uint8Array(await crypto.subtle.sign("HMAC", await recKey(master), enc.encode(fixed(rec))))); }
 export async function signRecord(master, rec) { rec.mac = await macOf(master, rec); return rec; }
 export async function verifyRecord(master, rec) {
@@ -200,4 +200,4 @@ export async function fundingPlan(wallet, rec) {
   return { inputs, outputs, fee: total - out, send: outputs.slice(0, rec.steps.length).reduce((n, o) => n + o.value, 0n), change: rec.change, touched: [...new Set(inputs.map((i) => i.address))], total, rate: 0 };
 }
 
-export const reservedOutpoints = (records) => new Set(records.filter((r) => r.status === "solving" || r.status === "sealed").flatMap((r) => r.inputs.map((i) => `${i.txid}:${i.vout}`)));
+export const reservedOutpoints = (records) => new Set(records.filter((r) => r.status === "solving" || r.status === "sealed").flatMap((r) => (Array.isArray(r.inputs) ? r.inputs : []).map((i) => `${i.txid}:${i.vout}`)));
