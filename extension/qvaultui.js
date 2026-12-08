@@ -13,7 +13,7 @@ const NETNAME = NET.mainnet ? "main" : "signet";
 const EXPLORER = NET.mainnet ? "https://mempool.space" : "https://mempool.space/signet";
 const EXPECTED = { "v4-88": 2 ** 42.6, "v4-96": 2 ** 50.6, "v4-test": 2 ** 22, "v4-unit": 2 ** 14 };
 const LABEL = { "v4-88": "88-bit", "v4-96": "96-bit", "v4-test": "test level", "v4-unit": "unit test", "v3-124": "124-bit", "v3-132": "132-bit", "v3-140": "140-bit", "v3-test": "test level" };
-const V3_SECONDS = { "v3-124": 60, "v3-132": 80, "v3-140": 14000, "v3-test": 2 };
+const V3_SECONDS = { "v3-124": 40, "v3-132": 200, "v3-140": 14000, "v3-test": 2 };
 const SHORT = { "v4-88": "standard, 88-bit", "v4-96": "strong, 96-bit", "v4-test": "test level", "v4-unit": "unit test", "v3-124": "maximum, 124-bit", "v3-132": "maximum, 132-bit", "v3-140": "maximum, 140-bit", "v3-test": "test level" };
 const isV3 = (kind) => QVa.schemeOf(kind) === "v3";
 const V3_MAINNET = false;
@@ -39,7 +39,7 @@ const saveAll = (list) => { const k = storeKey(); if (k) writeJson(k, list); };
 const idOf = QVa.idOf;
 const byId = (id) => records().find((r) => idOf(r) === id);
 const saveRec = (rec) => { const list = records(); const i = list.findIndex((r) => idOf(r) === idOf(rec)); if (i < 0) list.push(rec); else list[i] = rec; saveAll(list); };
-const nextIndex = () => records().reduce((n, r) => Math.max(n, r.firstIndex + r.steps.length), 0);
+const nextIndex = () => records().filter((r) => !isV3(r.kind)).reduce((n, r) => Math.max(n, r.firstIndex + r.steps.length), 0);
 export const reserved = () => QVa.reservedOutpoints(records());
 export const held = () => new Set(records().flatMap((r) => [...r.steps.map((s) => s.hot), ...((r.status === "solving" || r.status === "sealed") && r.change ? [r.change] : [])]));
 
@@ -55,7 +55,7 @@ function norm(rec) {
   if (!rec.wtx) rec.wtx = {};
   for (const [k, v] of Object.entries(rec.solved || {})) if (typeof v === "string" && !rec.wtx[k]) { try { rec.wtx[k] = txidOf(L.parseTx(L.unhex(v))); } catch { delete rec.solved[k]; } }
   if (rec.kit) rec.solved = {};
-  if (rec.kit && rec.status === "funded" && rec.steps.every((s) => sentOf(rec, s.k))) delete rec.kit;
+  if (rec.kit && rec.status === "funded" && rec.steps.every((s) => rec.mined && rec.mined[s.k])) delete rec.kit;
   return rec;
 }
 
@@ -75,8 +75,17 @@ async function trust(rec, master, wallet) {
   if (!signed) { await QVa.signRecord(master, rec); saveRec(rec); }
 }
 
+async function txKnown(wallet, txid) {
+  let pub = { known: false, definite: false };
+  try { pub = await wallet.api.status(txid); } catch {}
+  if (pub.known) return pub;
+  if (NET.mainnet) { try { const m = await new Slipstream().status(txid); if (m.known) return m; return { known: false, definite: pub.definite && m.definite }; } catch {} }
+  return { known: false, definite: !!pub.definite };
+}
+
 async function onChain(rec, master, wallet) {
-  if (isV3(rec.kind) || rec.recovered) return false;
+  if (rec.recovered) return false;
+  if (isV3(rec.kind)) { const k = await txKnown(wallet, rec.txid); if (k.known) return true; if (rec.lockSent && !k.definite) throw new Error("could not check whether the lock already reached a miner; try again in a minute"); return false; }
   const st = rec.steps[0];
   const idx = Number.isSafeInteger(st.index) ? st.index : rec.firstIndex;
   const a = await wallet.api.address(QVa.vaultAddress(master, idx, rec.kind, rec.net));
@@ -145,7 +154,8 @@ function item(rec) {
       const r = el("div", "qv-part");
       r.append(el("span", "qv-k", `Part ${s.k + 1}`), el("span", "qv-v", `${btc.fmt(BigInt(s.slice))} BTC`), el("span", "qv-to", `to ${short(s.hot)}`));
       const id = sentOf(rec, s.k);
-      if (id) r.append(link("qv-sent", "Sent, view", `${EXPLORER}/tx/${id}`));
+      if (id && rec.mined && rec.mined[s.k]) r.append(link("qv-sent", "Mined, view", `${EXPLORER}/tx/${id}`));
+      else if (id) r.append(button("btn btn-quiet btn-sm", isV3(rec.kind) ? "Sent to a miner, check" : "Sent, check", act(() => checkFlow(idOf(rec), s.k))));
       else r.append(button("btn btn-sm", "Take out", act(() => withdrawFlow(idOf(rec), s.k))));
       parts.append(r);
     });
@@ -215,14 +225,17 @@ async function prepareFlow() {
   const amount = btc.parseBtc($("bt-qv-amt").value);
   const tranches = Number($("bt-qv-n").value);
   const kind = $("bt-qv-level").value;
-  const feeRate = await wallet.api.feeRate();
-  const withdrawFeeRate = Math.max(2, feeRate);
+  const market = await wallet.api.feeRate();
+  const feeRate = isV3(kind) ? Math.ceil(market * 1.5) : market;
+  const withdrawFeeRate = isV3(kind) ? Math.max(10, 2 * market) : Math.max(2, market);
+  if (isV3(kind) && tranches > 5) throw new Error("Maximum vaults take at most 5 parts, so the lock stays within Bitcoin's size limits");
   const s = ui.session();
   wallet.reserved = reserved();
   say("bt-qv-ok", "Checking which vault numbers these words already used...");
   const scan = isV3(kind) ? { maxUsed: -1 } : await QVa.scanVaults(wallet, s.master, {});
   say("bt-qv-ok", "");
-  const rec = await QVa.prepare(wallet, { master: s.master, firstIndex: Math.max(nextIndex(), scan.maxUsed + 1), kind, amount, tranches, feeRate, withdrawFeeRate });
+  const first = isV3(kind) ? 1_000_000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000_000) : Math.max(nextIndex(), scan.maxUsed + 1);
+  const rec = await QVa.prepare(wallet, { master: s.master, firstIndex: first, kind, amount, tranches, feeRate, withdrawFeeRate });
   await QVa.signRecord(s.master, rec);
   const rows = [
     ["Into the vault", `${btc.fmt(amount)} BTC`],
@@ -236,7 +249,7 @@ async function prepareFlow() {
   const notes = [
     { text: "Your bitcoin will be locked behind hash puzzles instead of a key. This computer solves the way out of every part first, then seals it under your words. Taking a part out later is instant." },
     { text: "Nothing moves until you press Lock coins at the end. Until then the coins are only held aside, and you can cancel." },
-    { text: "Amounts and destinations are fixed now. If a part's fee is too low later, add a child transaction from its destination address.", warn: true },
+    { text: isV3(kind) ? "Amounts, destinations and fees are fixed now. Maximum vaults are sent straight to a miner, so a stuck withdrawal cannot be sped up from a normal wallet; the fee is set well above today's rate for that reason. Save a backup before locking: Find my vaults cannot rebuild a Maximum vault from the words." : "Amounts and destinations are fixed now. If a part's fee is too low later, add a child transaction from its destination address.", warn: true },
   ];
   if (!(await ui.ask({ tag: tagFor(), title: "Set up a quantum vault", rows, notes }, "Set up"))) return;
   saveRec(rec);
@@ -377,7 +390,7 @@ async function backupFlow(txid) {
   const rec = byId(txid);
   if (!(await ui.ask({ tag: tagFor(), title: "Save a vault backup", rows: [["Vault", `${btc.fmt(rec.steps.reduce((n, st) => n + BigInt(st.amount), 0n))} BTC in ${rec.steps.length} part${rec.steps.length > 1 ? "s" : ""}`]], notes: [
     { text: "The file holds this vault's solved withdrawals, encrypted under your 24 words, and its record signed with a key from them. Load it on another device that has the same words and the parts can be taken out at once, with nothing to solve again." },
-    { text: "Without the file, Find my vaults can still bring the coins back from the words, but it has to solve every part again. The file also shows which addresses are yours, so keep it private.", warn: true },
+    { text: isV3(rec.kind) ? "For a Maximum vault this file is the only way to take the coins out on another device: Find my vaults cannot rebuild it from the words. Keep it safe and private." : "Without the file, Find my vaults can still bring the coins back from the words, but it has to solve every part again. The file also shows which addresses are yours, so keep it private.", warn: true },
   ] }, "Save"))) return;
   const { progress, solved, ...keep } = rec;
   const file = { format: "OPEQ quantum vault backup v1", network: rec.net, created: new Date().toISOString(), record: keep };
@@ -389,6 +402,8 @@ async function backupFlow(txid) {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
+  const cur = byId(txid);
+  if (cur) { cur.backedUp = Date.now(); saveRec(cur); await persist(); }
   say("bt-qv-ok", "Vault backup saved.");
 }
 
@@ -456,6 +471,9 @@ async function restoreFlow() {
 async function cancelFlow(txid) {
   if (running === txid) throw new Error("pause solving first");
   const cur = byId(txid);
+  if (cur && cur.lockSent && cur.status === "sealed" && !(await onChain(cur, ui.session().master, await btc.ready()))) {
+    if (!(await ui.ask({ tag: tagFor(), title: "The lock was sent before", rows: [["Sent", new Date(cur.lockSent).toLocaleString()]], notes: [{ text: "This vault's lock was handed to the network or a miner earlier, and no server knows it now. If it was dropped, cancelling is safe. If a miner still holds it and mines it later, the coins land in the vault and this record is the only way to take them out.", warn: true }] }, "Cancel anyway"))) return;
+  }
   if (cur && cur.status === "sealed" && (await onChain(cur, ui.session().master, await btc.ready()))) {
     cur.status = "funded"; cur.fundedAt = cur.fundedAt || Date.now(); cur.withdrawn = cur.withdrawn || {};
     saveRec(cur); await persist(); paint();
@@ -475,6 +493,12 @@ async function fundFlow(txid) {
   if (!rec || rec.status !== "sealed") return;
   const walletT = await btc.ready();
   await trust(rec, s.master, walletT);
+  if (isV3(rec.kind) && !rec.backedUp) {
+    await backupFlow(txid);
+    const now = byId(txid);
+    if (!now || !now.backedUp) return;
+    Object.assign(rec, { backedUp: now.backedUp });
+  }
   if (await onChain(rec, s.master, walletT)) {
     rec.status = "funded"; rec.fundedAt = rec.fundedAt || Date.now(); rec.withdrawn = rec.withdrawn || {};
     saveRec(rec); await persist(); paint();
@@ -494,6 +518,9 @@ async function fundFlow(txid) {
   if (!(await ui.ask({ tag: tagFor(), title: `Lock ${btc.fmt(plan.send)} BTC in the vault`, rows: [["Lock fee", `${btc.fmt(plan.fee)} BTC`], ["Parts ready", String(rec.steps.length)]], notes: [{ text: isV3(rec.kind) ? "This goes straight to MARA Slipstream, a mining pool's public service, because normal nodes do not relay it. It confirms when that pool mines a block, often within a few hours. After it, your bitcoin can only leave through the solved parts." : "This sends a normal transaction. After it, your bitcoin can only leave through the solved parts." }] }, "Lock coins"))) { wallet.reserved = reserved(); return; }
   const tx = wallet.sign(plan);
   if (tx.txid !== rec.txid) throw new Error("the signed funding differs from the solved one; nothing was sent");
+  rec.lockSent = Date.now();
+  saveRec(rec);
+  await persist();
   await wallet.broadcast(tx, { private: isV3(rec.kind) });
   rec.status = "funded"; rec.fundedAt = Date.now(); rec.withdrawn = {};
   saveRec(rec);
@@ -503,6 +530,32 @@ async function fundFlow(txid) {
   say("bt-qv-ok", "Coins locked in the vault.");
   paint();
   await btc.refresh();
+}
+
+async function checkFlow(txid, k) {
+  const s = ui.session();
+  const rec = byId(txid);
+  if (!rec) return;
+  const wallet = await btc.ready();
+  const id = sentOf(rec, k);
+  const st = await txKnown(wallet, id);
+  if (st.known && st.confirmed) {
+    rec.mined = { ...(rec.mined || {}), [k]: Date.now() };
+    saveRec(rec); await persist(); paint();
+    say("bt-qv-ok", `Part ${k + 1} is mined.`);
+    return;
+  }
+  if (st.known) { say("bt-qv-ok", `Part ${k + 1} is waiting for a block.`); return; }
+  if (!st.definite) throw new Error("could not reach the Bitcoin servers; try again in a minute");
+  if (!rec.kit) throw new Error("this part is not known to any server and its sealed withdrawal is no longer here; load a backup to send it again");
+  await trust(rec, s.master, wallet);
+  const back = await QVa.open(rec.kit, s.master);
+  const w = back.withdrawals[k];
+  if (!w || w.txid !== rec.wtx[k]) throw new Error("the sealed withdrawal does not match this vault part");
+  if (!(await ui.ask({ tag: tagFor(), title: `Send part ${k + 1} again`, rows: [["Transaction", w.txid, true]], notes: [{ text: "No server knows this withdrawal any more, so it was dropped. This sends the same signed withdrawal again; nothing is solved or signed anew." }] }, "Send again"))) return;
+  if (isV3(rec.kind)) await new Slipstream().submit(w.hex, w.txid);
+  else { const got = await wallet.api.broadcast(w.hex); if (got !== w.txid) throw new Error("the network service reported a different transaction id"); }
+  say("bt-qv-ok", `Part ${k + 1} sent again.`);
 }
 
 async function withdrawFlow(txid, k) {
