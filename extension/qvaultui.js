@@ -25,7 +25,15 @@ const live = { gpu: "", text: "", pct: 0 };
 const readJson = (k, f) => { try { const v = JSON.parse(localStorage.getItem(k) || "null"); return v === null ? f : v; } catch { return f; } };
 const writeJson = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 const storeKey = () => { const s = ui.session(); return s ? `opeq:btc-qvaults:${NETNAME}:${s.id}` : null; };
-const records = () => { const k = storeKey(); return k ? readJson(k, []) : []; };
+const records = () => {
+  const k = storeKey();
+  if (!k) return [];
+  const raw = readJson(k, []);
+  const before = JSON.stringify(raw);
+  const list = raw.map(norm);
+  if (JSON.stringify(list) !== before) writeJson(k, list);
+  return list;
+};
 const saveAll = (list) => { const k = storeKey(); if (k) writeJson(k, list); };
 const saveRec = (rec) => { const list = records(); const i = list.findIndex((r) => r.txid === rec.txid); if (i < 0) list.push(rec); else list[i] = rec; saveAll(list); };
 const nextIndex = () => records().reduce((n, r) => Math.max(n, r.firstIndex + r.steps.length), 0);
@@ -38,7 +46,14 @@ const short = (a) => (a.length > 16 ? `${a.slice(0, 8)}...${a.slice(-6)}` : a);
 const tagFor = () => (NET.mainnet ? "Bitcoin mainnet, real funds" : "Bitcoin signet, test funds");
 const measured = () => { const r = Number(localStorage.getItem(RATE_KEY)); return r > 0 ? r : 0; };
 const rateOf = () => measured() || DEFAULT_RATE;
-const sentOf = (rec, k) => (rec.sent && rec.sent[k]) || (rec.withdrawn && rec.withdrawn[k] && rec.solved[k] ? txidOf(L.parseTx(L.unhex(rec.solved[k]))) : null);
+const sentOf = (rec, k) => (rec.sent && rec.sent[k]) || (rec.withdrawn && rec.withdrawn[k] && rec.wtx && rec.wtx[k]) || null;
+const solvedCount = (rec) => Object.keys(rec.wtx || {}).length;
+function norm(rec) {
+  if (!rec.wtx) rec.wtx = {};
+  for (const [k, v] of Object.entries(rec.solved || {})) if (typeof v === "string" && !rec.wtx[k]) rec.wtx[k] = txidOf(L.parseTx(L.unhex(v)));
+  if (rec.kit) rec.solved = {};
+  return rec;
+}
 const say = (id, text) => { const e = $(id); if (e) e.textContent = text; };
 const link = (cls, text, href) => { const a = el("a", cls, text); a.href = href; a.target = "_blank"; a.rel = "noopener noreferrer"; return a; };
 const button = (cls, text, fn) => { const b = el("button", cls, text); b.type = "button"; b.addEventListener("click", fn); return b; };
@@ -73,7 +88,7 @@ function item(rec) {
   card.append(head, stepper(stage));
   const row = el("div", "row qv-row");
   if (rec.status === "solving") {
-    const done = Object.keys(rec.solved).length;
+    const done = solvedCount(rec);
     if (running === rec.txid) {
       card.append(el("p", "hint", live.gpu));
       const bar = el("div", "progress"), fill = el("div");
@@ -216,12 +231,12 @@ async function solveLoop(txid) {
   const n = rec.steps.length, exp = EXPECTED[rec.kind];
   try {
     for (const step of rec.steps) {
-      if (rec.solved[step.k]) continue;
+      if (rec.wtx[step.k]) continue;
       const b = QVa.vaultFor(s.master, rec.firstIndex + step.k, rec.kind);
       if (v3) gpu.load(b, QVa.template(rec, step.k));
       else gpu.load(b, QVa.template(rec, step.k), BigInt(step.amount));
       const start = (rec.progress && rec.progress[step.k]) || 0;
-      const before = Object.keys(rec.solved).length;
+      const before = solvedCount(rec);
       let last = Date.now();
       const sol = await gpu.solve({
         startNonce: start,
@@ -248,11 +263,13 @@ async function solveLoop(txid) {
       const tx = v3 ? Q3.witness(b, sol) : Q4.witness(b, sol);
       QVa.check(rec, s.master, step.k, tx);
       rec = records().find((r) => r.txid === txid);
-      rec.solved[step.k] = QVa.hexOf(tx);
+      rec.solved[step.k] = await QVa.sealPart(s.master, rec, step.k, QVa.hexOf(tx));
+      rec.wtx = { ...(rec.wtx || {}), [step.k]: txidOf(tx) };
       saveRec(rec);
       ui.log(`bitcoin quantum vault: part ${step.k + 1} solved and checked against Bitcoin's rules`, "ok");
     }
     rec.kit = await QVa.seal(rec, s.master);
+    rec.solved = {};
     rec.status = "sealed";
     saveRec(rec);
     say("bt-qv-ok", "Every part is solved, checked and sealed. Lock the coins to finish.");
@@ -279,7 +296,11 @@ async function fundFlow(txid) {
   if (!rec || rec.status !== "sealed") return;
   const back = await QVa.open(rec.kit, s.master);
   if (back.fundingTxid !== rec.txid || back.withdrawals.length !== rec.steps.length) throw new Error("the sealed withdrawals do not match this vault");
-  rec.steps.forEach((st) => { if (back.withdrawals[st.k].hex !== rec.solved[st.k]) throw new Error("the sealed withdrawals do not match this vault"); });
+  rec.steps.forEach((st) => {
+    const w = back.withdrawals[st.k];
+    if (!w || w.txid !== rec.wtx[st.k]) throw new Error("the sealed withdrawals do not match this vault");
+    QVa.check(rec, s.master, st.k, L.parseTx(L.unhex(w.hex)));
+  });
   const wallet = await btc.ready();
   wallet.reserved = new Set([...reserved()].filter((o) => !rec.inputs.some((i) => `${i.txid}:${i.vout}` === o)));
   const plan = await QVa.fundingPlan(wallet, rec);

@@ -59,5 +59,12 @@ let e3 = null; try { QVa.check(r3, master, 0, bad3); } catch (e) { e3 = e.messag
 ok(!!e3, "a v3 withdrawal paying a different amount is refused");
 let m3 = null; try { await QVa.prepare({ ...wallet, net: "main" }, { master, firstIndex: 0, kind: "v3-test", amount: 2_000_000n, tranches: 1, feeRate: 2, withdrawFeeRate: 2 }); } catch (e) { m3 = e.message; }
 ok(!!m3, "v3 test vaults are refused on mainnet");
+const part = await QVa.sealPart(master, rec, 0, rec.solved[0]);
+ok(!JSON.stringify(part).includes(rec.solved[0].slice(0, 40)) && (await QVa.openPart(master, rec, 0, part)) === rec.solved[0], "a solved part is stored encrypted and opens back to the same withdrawal");
+let pe = null; try { await QVa.openPart(master, rec, 1, part); } catch (e) { pe = e.message; } 
+ok(!!pe, "an encrypted part does not open as another part");
+const encRec = { ...rec, solved: { 0: part, 1: await QVa.sealPart(master, rec, 1, rec.solved[1]) } };
+const kitE = await QVa.seal(encRec, master);
+ok((await QVa.open(kitE, master)).withdrawals[1].hex === rec.solved[1], "sealing works from encrypted parts");
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

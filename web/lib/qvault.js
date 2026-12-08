@@ -4,6 +4,7 @@ import * as QV from "./quantum.js";
 import * as L from "./legacy.js";
 import * as S from "./script.js";
 import { unsignedTxid, outputScript } from "./bitcoin.js";
+import { sha256 } from "./sha256.js";
 
 export const KINDS = Object.freeze({
   "v4-88": Object.freeze({ scheme: "v4", level: 88, params: Q4.LEVELS[88] }),
@@ -71,9 +72,32 @@ export function check(rec, master, k, tx) {
 
 export const hexOf = (tx) => L.hex(tx.ins.some((i) => i.witness && i.witness.length) ? L.serializeWitness(tx) : L.serializeLegacy(tx));
 
+const PART_TAG = "OPEQ Quantum part v1";
+const enc = new TextEncoder();
+async function partKey(master) {
+  const raw = sha256(enc.encode(PART_TAG), master);
+  try { return await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]); } finally { raw.fill(0); }
+}
+const partAad = (rec, k) => enc.encode(`${PART_TAG}|${rec.txid}|${k}`);
+
+export async function sealPart(master, rec, k, hexTx) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: partAad(rec, k) }, await partKey(master), enc.encode(hexTx)));
+  return { iv: L.hex(iv), data: L.hex(ct) };
+}
+
+export async function openPart(master, rec, k, part) {
+  if (typeof part === "string") return part;
+  if (!part || typeof part.iv !== "string" || typeof part.data !== "string") throw new Error(`withdrawal ${k + 1} is not solved yet`);
+  try { return new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: L.unhex(part.iv), additionalData: partAad(rec, k) }, await partKey(master), L.unhex(part.data))); }
+  catch { throw new Error(`withdrawal ${k + 1} belongs to other words, or its record was changed`); }
+}
+
 export async function seal(rec, master) {
+  const plain = {};
+  for (const s of rec.steps) { if (!rec.solved[s.k]) throw new Error(`withdrawal ${s.k + 1} is not solved yet`); plain[s.k] = await openPart(master, rec, s.k, rec.solved[s.k]); }
   const chain = rec.steps.map((s) => {
-    const hexTx = rec.solved[s.k];
+    const hexTx = plain[s.k];
     if (!hexTx) throw new Error(`withdrawal ${s.k + 1} is not solved yet`);
     const tx = L.parseTx(L.unhex(hexTx));
     check(rec, master, s.k, tx);
