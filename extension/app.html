@@ -35,7 +35,7 @@
 <header class="bar">
   <a class="brand" href="https://opeq.io" target="_blank" rel="noopener noreferrer"><img src="assets/logo.svg" alt="opeq" width="88" height="28"></a>
   <span class="drive mono" id="drive"><i></i><span id="drive-text">drive mounted</span></span>
-  <span class="devnet mono" data-only="devnet">devnet only, never send real SOL here</span><span class="devnet mono" data-only="mainnet">beta, start with small amounts</span>
+  <span class="devnet mono" data-only="devnet">devnet only, never send real SOL here</span>
   <div class="chainbar hidden" id="chainbar">
     <button class="chain-btn" id="chain-btn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="chain-menu"><i class="chain-ico" id="chain-ico" aria-hidden="true"></i><span class="chain-name" id="chain-name"></span><em class="chain-tag" id="chain-tag"></em><svg class="chain-chev" viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4"/></svg></button>
     <ul class="chain-menu hidden" id="chain-menu" role="listbox" aria-label="Network" tabindex="-1"></ul>
@@ -232,7 +232,7 @@
         
         
       </div>
-      <div class="card" id="e-recv"><p class="hint" id="e-note"></p><p class="mono addr boxed" id="e-raddr"></p><div class="row"><button class="btn btn-line btn-sm" id="e-rcopy" type="button">Copy address</button><a class="btn btn-quiet btn-sm" id="e-explorer" rel="noopener noreferrer" target="_blank">Explorer</a><button class="btn btn-quiet btn-sm" id="e-refresh" type="button">Refresh</button></div><p class="ev-beta">Beta. The EVM contracts have had four internal security reviews but no external audit yet. Start with small amounts.</p></div>
+      <div class="card" id="e-recv"><p class="hint" id="e-note"></p><p class="mono addr boxed" id="e-raddr"></p><div class="row"><button class="btn btn-line btn-sm" id="e-rcopy" type="button">Copy address</button><a class="btn btn-quiet btn-sm" id="e-explorer" rel="noopener noreferrer" target="_blank">Explorer</a><button class="btn btn-quiet btn-sm" id="e-refresh" type="button">Refresh</button></div></div>
           <div class="card hidden" id="e-sw">
         <h2 class="silk"><span>PCIE_5</span><b>swap</b></h2>
         <p class="hint">Swap on Uniswap. The wallet builds the swap itself and the tokens come back to this account.</p>
@@ -258,7 +258,7 @@
           <label class="f" for="e-tok">Token contract address</label><input type="text" id="e-tok" spellcheck="false" autocomplete="off" placeholder="0x…">
           <div class="row"><button class="btn btn-line btn-sm" id="e-tok-go" type="button">Add token</button></div>
         </details>
-        <details class="ev-more" id="ea-box"><summary>AI agents (beta)</summary>
+        <details class="ev-more" id="ea-box"><summary>AI agents</summary>
           <p class="hint">Let an AI agent pay for services (x402) up to a limit you set. The agent takes what it needs from this account, never more than the limit, and pays from its own address. Remove the allowance at any time.</p>
           <div id="ea-list" class="toks"></div>
           <label class="f" for="ea-addr">Agent address</label><input type="text" id="ea-addr" spellcheck="false" autocomplete="off" placeholder="0x…">
@@ -311,7 +311,7 @@
       </div>
     <div class="card hidden" id="e-safe">
       <h2 class="silk lock-h"><span>LOCK</span><b>safe lock</b></h2>
-      <p class="hint">Beta. Keep your team's funds in Safe and make an OPEQ approval required for every Safe transaction. The OPEQ guard contract has had internal reviews only, so start with small amounts.</p>
+      <p class="hint">Keep your team's funds in Safe and make an OPEQ approval required for every Safe transaction.</p>
       <div class="ms-list" id="sf-list"></div>
       <details class="ev-more"><summary>Add a Safe</summary>
         <label class="f" for="sf-add">Safe address</label><input type="text" id="sf-add" spellcheck="false" autocomplete="off" placeholder="0x…">
@@ -433,7 +433,7 @@
           <p class="hint">If the receiver has no account for this token yet, your wallet pays its rent (about 0.002 SOL).</p>
           <div class="row"><button class="btn btn-solid" id="t-go" type="button">Sign and send</button></div>
           <p class="ok" id="t-ok"></p><p class="err" id="t-err" role="alert"></p>
-          <details class="ev-more" id="ag-box"><summary>AI agents (beta)</summary>
+          <details class="ev-more" id="ag-box"><summary>AI agents</summary>
           <p class="hint">Let an AI agent pay for services (x402) from this wallet, up to a limit you set. The money stays here and the agent key holds nothing. Remove the allowance at any time.</p>
           <div id="ag-list" class="toks"></div>
           <label class="f" for="ag-addr">Agent address</label><input type="text" id="ag-addr" spellcheck="false" autocomplete="off">
@@ -500,7 +500,7 @@
         </div>
         <div class="pane hidden" role="tabpanel" id="pane-vaults" aria-labelledby="tab-vaults">
           <h2 class="silk"><span>PCIE_3</span><b>multisig</b></h2>
-          <p class="hint">Optional. A multisig moves funds only after several OPEQ wallets approve, for example 2 of 3. Every approval is a one-time, quantum-resistant signature. Beta: until the external audit, the OPEQ admin vault can still upgrade the multisig program; after the audit it will be locked for good.</p>
+          <p class="hint">Optional. A multisig moves funds only after several OPEQ wallets approve, for example 2 of 3. Every approval is a one-time, quantum-resistant signature. Until the external audit, the OPEQ admin vault can still upgrade the multisig program; after the audit it will be locked for good.</p>
           <div class="addr-row"><p class="mono addr"><span class="hint">Your owner ID </span><span id="sv-id"></span></p><button class="icon-btn small" id="sv-id-copy" type="button" title="Copy your owner ID"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg><span class="sr">Copy your owner ID</span></button></div>
           <p class="hint">Give this ID to whoever creates a multisig with you. It is public and cannot move funds.</p>
           <div id="sv-list-box">
@@ -538,7 +538,7 @@
           </div>
           <div id="sq-box">
           <h3 class="silk lock-h"><span>LOCK</span><b>squads lock</b></h3>
-          <p class="hint">Beta. Keep your team's funds in Squads and make your OPEQ vote required. In Squads, add the address below as a member with only the Vote permission, then raise the threshold so the other members cannot approve alone.</p>
+          <p class="hint">Keep your team's funds in Squads and make your OPEQ vote required. In Squads, add the address below as a member with only the Vote permission, then raise the threshold so the other members cannot approve alone.</p>
           <div class="addr-row"><p class="mono addr"><span class="hint">Member address </span><span id="sq-me"></span></p><button class="icon-btn small" id="sq-me-copy" type="button" title="Copy member address"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg><span class="sr">Copy member address</span></button></div>
           <div class="ms-list" id="sq-list"></div>
           <details class="ev-more"><summary>Add a Squads multisig</summary>
@@ -594,7 +594,7 @@
             <label class="f" for="n-url">Your own RPC address (optional)</label><input type="text" id="n-url" spellcheck="false" autocomplete="off" placeholder="https://">
             <div class="row"><button class="btn btn-line" id="n-save" type="button">Use this RPC</button><button class="btn btn-quiet" id="n-reset" type="button">Use default</button></div>
             <p class="ok" id="n-ok"></p><p class="err" id="n-err" role="alert"></p>
-            <p class="hint" data-only="mainnet">Beta. The OPEQ program can still be upgraded by the developer's own quantum-safe admin wallet. Upgrades are announced on @opeqio.</p>
+            <p class="hint" data-only="mainnet">The OPEQ program can still be upgraded by the developer's own quantum-safe admin wallet. Upgrades are announced on @opeqio.</p>
           </div>
         </div>
       </section>

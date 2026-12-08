@@ -42,7 +42,7 @@
 </nav>
 <main class="doc">
   <h1>SDK</h1>
-  <p class="meta">@opeqlabs/sdk 0.1.0. Beta, not yet externally audited: start with small amounts.</p>
+  <p class="meta">@opeqlabs/sdk 0.1.0.</p>
 
   <h2 id="overview">Overview</h2>
   <p>The OPEQ SDK puts quantum-resistant accounts into your own code. An OPEQ account is controlled by one-time hash-based keys (WOTS+ in a Merkle tree of 1024 keys) instead of an elliptic-curve key, so a quantum computer that breaks Ed25519 or secp256k1 does not break it.</p>
@@ -143,7 +143,7 @@ verifyEvmExecute(calldata, { chainId, account, epoch, pubSeed, root });</pre>
 
   <h2 id="status">Status</h2>
   <ul>
-    <li><strong>Beta, not yet externally audited.</strong> The audits planned for the wallet will cover the SDK too.</li>
+    <li>The external audits planned for the wallet will cover the SDK too.</li>
     <li>The Solana program can still be upgraded by the OPEQ team, as described in the <a href="docs.html#faq">docs</a>. The program cannot move funds on its own: every transfer needs a one-time signature from the account's own key tree. The EVM contracts cannot be upgraded by anyone.</li>
     <li>On EVM, take over an account from one device at a time, and never restore a store from a backup.</li>
   </ul>

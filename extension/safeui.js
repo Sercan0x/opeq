@@ -214,7 +214,7 @@ async function showSteps() {
 async function install() {
   const c = x.chain();
   if ((await c.rpc.code(G.guardAddress())) !== "0x") { x.ok("the guard is already installed"); return showSteps(); }
-  if (!(await x.ask({ ...x.tag(), title: `Install the OPEQ guard on ${c.chain.name}`, rows: [["Guard address", G.guardAddress(), true], ["Network fee", await x.feeText(INSTALL_GAS)]], notes: [{ text: "This puts the OPEQ guard contract on this network through the standard CREATE2 deployer. It happens once, for everyone." }, { text: "Beta: the guard has had internal reviews only.", warn: true }] }, "Install"))) return;
+  if (!(await x.ask({ ...x.tag(), title: `Install the OPEQ guard on ${c.chain.name}`, rows: [["Guard address", G.guardAddress(), true], ["Network fee", await x.feeText(INSTALL_GAS)]], notes: [{ text: "This puts the OPEQ guard contract on this network through the standard CREATE2 deployer. It happens once, for everyone." }] }, "Install"))) return;
   await c.install(CREATE2_DEPLOYER, G.guardDeployData(), G.guardAddress(), (h) => x.last("Guard install sent.", h));
   if (!G.isGuardCode(await c.rpc.code(G.guardAddress()))) throw new Error("the code at the guard address is not the OPEQ guard. Do not use it");
   x.ok("guard installed");

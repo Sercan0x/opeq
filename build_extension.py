@@ -187,7 +187,7 @@ def build(args):
             if cfg["mainnet"]:
                 m["name"] = "OPEQ Wallet"
                 m["action"]["default_title"] = "OPEQ Wallet"
-                m["description"] = "Quantum-resistant self-custody crypto wallet. Beta."
+                m["description"] = "Quantum-resistant self-custody crypto wallet."
                 if args.version:
                     m["version"] = args.version
             text = json.dumps(m, indent=2) + "\n"
@@ -219,10 +219,6 @@ def build(args):
             netjs = f.read().lower()
         if any(w in netjs for w in ("sepolia", "testnet", "devnet", "goerli", "holesky")):
             raise SystemExit("test network leftovers in the mainnet net.js")
-        for n in ("popup.html", "app.html"):
-            with open(os.path.join(dist, n), encoding="utf-8") as f:
-                if "beta, start with small amounts" not in f.read():
-                    raise SystemExit(f"mainnet banner missing in {n}")
     for n in ("popup.html", "app.html"):
         with open(os.path.join(dist, n), encoding="utf-8") as f:
             ids = re.findall(r'\bid="([^"]+)"', f.read())

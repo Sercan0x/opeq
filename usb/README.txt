@@ -1,4 +1,4 @@
-OPEQ Wallet USB (beta)
+OPEQ Wallet USB
 
 Your wallet lives in the "data" folder on this USB stick, not on the computer.
 Nothing is installed. Pull the stick out and the wallet closes at once, but
@@ -46,7 +46,6 @@ RULES THAT KEEP YOUR MONEY SAFE
   that stick again: if you get a lost stick back, treat it as changed (see above).
 - When you sign, the key is open on that computer for a few seconds. Only use
   computers you trust.
-- This is a beta and has not had its external audits yet. Keep small amounts.
 
 The data folder keeps the wallet address and the activity list readable without
 the password; only the keys are encrypted.

@@ -49,7 +49,7 @@
       <div><dt>Signatures per tree</dt><dd>688, then rekey</dd></div>
       <div><dt>Protocol changes</dt><dd>none</dd></div>
     </dl>
-    <p>opeq is live on mainnet in beta, in Chrome or on a USB drive for Windows. One set of 24 words opens a Solana wallet and an EVM account, and wallets can team up in an optional multisig. Start with small amounts.</p>
+    <p>opeq is live on mainnet, in Chrome or on a USB drive for Windows. One set of 24 words opens a Solana wallet and an EVM account, and wallets can team up in an optional multisig.</p>
     <p>New to OPEQ? <a href="guide.html">Read the step-by-step guide</a>.</p>
     <p>Not sure your current wallet is exposed? <a href="scan.html">Check any Solana or EVM address</a>.</p>
     <div class="actions"><a class="btn btn-solid" href="https://chromewebstore.google.com/detail/ppddghgloaomicpgkpodjenaogmhhijj" target="_blank" rel="noopener noreferrer"><svg class="ico-chrome" viewBox="-1 -1 2 2" aria-hidden="true"><path d="M0 0L.866-.5A1 1 0 0 0-.866-.5Z" fill="#db4437"/><path d="M0 0L-.866-.5A1 1 0 0 0 0 1Z" fill="#0f9d58"/><path d="M0 0L0 1A1 1 0 0 0 .866-.5Z" fill="#f4b400"/><circle r=".46" fill="#fff"/><circle r=".36" fill="#4285f4"/></svg>Add to Chrome</a><a class="btn btn-line" href="https://github.com/Sercan0x/opeq/releases/tag/usb-v1.12.0" target="_blank" rel="noopener noreferrer">Get it for a USB drive</a><a class="btn btn-line" href="app.html">Try it on devnet</a></div>
@@ -132,7 +132,7 @@
         <tr><th scope="row">Recovery words</th><td>Yes</td><td class="no">-</td><td class="us">Yes</td></tr>
         <tr><th scope="row">Needs a protocol change</th><td>No</td><td>No</td><td class="us">No</td></tr>
         <tr><th scope="row">Signature size</th><td>64 B</td><td>-</td><td class="us">448 B</td></tr>
-        <tr><th scope="row">Status</th><td>Mainnet</td><td>Experimental</td><td class="us">Mainnet beta</td></tr>
+        <tr><th scope="row">Status</th><td>Mainnet</td><td>Experimental</td><td class="us">Mainnet</td></tr>
       </tbody>
     </table>
     <p class="quiet">Solana core developers have proposed a Falcon signature syscall (SIMD-0416). If it ships, opeq can add Falcon as a second signature type. It does not need to wait for it.</p>
@@ -184,7 +184,7 @@
         <tr><td class="mono">low</td><td>A failed transaction could be replayed until it expired</td><td>Failed keys are burned</td></tr>
       </tbody>
     </table>
-    <p class="warn"><b>Mainnet beta.</b> Start with small amounts. The Solana wallet program and the Solana multisig program can still be upgraded by the developer; the multisig program will be locked for good after the external audit. The EVM contracts are immutable and have had internal reviews only.</p>
+    <p class="warn">The Solana wallet program and the Solana multisig program can still be upgraded by the developer; the multisig program will be locked for good after the external audit. The EVM contracts are immutable and have had internal reviews only.</p>
   </section>
   <section class="panel" id="p-ram" hidden aria-labelledby="h-ram">
     <p class="crumb mono" id="h-ram">RAM / specification</p>
@@ -313,7 +313,7 @@ execute(id, calls)        setOwners / setThreshold
     <p class="crumb mono" id="h-audio">Audio / questions</p>
     <h2>Questions</h2>
     <div class="faqs">
-      <details><summary>Is opeq live?</summary><p>Yes, as a beta on Solana mainnet and on Ethereum, Base, Arbitrum, Robinhood Chain and Elysium. Start with small amounts.</p></details>
+      <details><summary>Is opeq live?</summary><p>Yes, on Solana mainnet, Bitcoin, and on Ethereum, Base, Arbitrum, Robinhood Chain and Elysium.</p></details>
       <details><summary>When will quantum computers break Ed25519?</summary><p>Nobody knows. Published estimates range from five to twenty years. What is certain is that network-wide migrations take years, and that on Solana every public key is already visible on chain, as is the key of every EVM address that has sent a transaction.</p></details>
       <details><summary>Why not wait for Solana or Ethereum to add post-quantum signatures?</summary><p>A Falcon verification syscall has been proposed for Solana (SIMD-0416), and Ethereum researchers are working on post-quantum plans too. Protocol migrations are slow. opeq works today, on the networks as they are, and can adopt new signature types later.</p></details>
       <details><summary>Do I get a new address?</summary><p>Yes. Your opeq wallet is a new address. You move funds into it like into any other address. After that the address never changes.</p></details>

@@ -62,7 +62,7 @@
 </nav>
 <main class="doc">
   <h1>Documentation</h1>
-  <p class="meta">Last updated 9 November 2026. Mainnet beta: start with small amounts.</p>
+  <p class="meta">Last updated 9 November 2026. Live on mainnet.</p>
   <p>New to OPEQ? The <a href="guide.html">step-by-step guide</a> walks through every screen. Building with OPEQ? See the <a href="sdk.html">SDK</a>.</p>
 
   <h2 id="overview">Overview</h2>
@@ -144,7 +144,7 @@
     <div><dt>Lifetime</dt><dd>A proposal stays open for up to 30 days. The proposer can cancel it.</dd></div>
     <div><dt>Rent (Solana)</dt><dd>Creating a vault and each proposal hold a little SOL as rent. Close a finished proposal to get its rent back. SOL sent to the multisig ID by mistake can be moved to the deposit address.</dd></div>
     <div><dt>Same vault address on EVM</dt><dd>An EVM vault address depends only on its owners, threshold and nonce, so funds sent to it on another network can be recovered by creating the same vault there.</dd></div>
-    <div><dt>Upgrades</dt><dd>The Solana multisig program can be upgraded by the admin opeq wallet during the beta and will be locked after the external audit. The EVM multisig contracts are immutable.</dd></div>
+    <div><dt>Upgrades</dt><dd>The Solana multisig program can be upgraded by the admin opeq wallet and will be locked after the external audit. The EVM multisig contracts are immutable.</dd></div>
   </dl>
 
   <h2 id="bridge">Bridge</h2>
@@ -221,7 +221,7 @@
         <tr><td class="mono">low</td><td>A failed transaction could be replayed until it expired</td><td>Failed keys are burned</td></tr>
       </tbody>
     </table>
-    <p class="warn"><b>Mainnet beta.</b> Start with small amounts. The Solana wallet program and the Solana multisig program can still be upgraded by the developer; the multisig program will be locked for good after the external audit. The EVM contracts are immutable and have had internal reviews only.</p>
+    <p class="warn">The Solana wallet program and the Solana multisig program can still be upgraded by the developer; the multisig program will be locked for good after the external audit. The EVM contracts are immutable and have had internal reviews only.</p>
   
   <h3>The one rule: never reuse a key</h3>
   <p class="intro">Two different signatures from one key let an attacker forge a third. opeq is built around never letting that happen.</p>
@@ -269,7 +269,7 @@
         <tr><th scope="row">Recovery words</th><td>Yes</td><td class="no">-</td><td class="us">Yes</td></tr>
         <tr><th scope="row">Needs a protocol change</th><td>No</td><td>No</td><td class="us">No</td></tr>
         <tr><th scope="row">Signature size</th><td>64 B</td><td>-</td><td class="us">448 B</td></tr>
-        <tr><th scope="row">Status</th><td>Mainnet</td><td>Experimental</td><td class="us">Mainnet beta</td></tr>
+        <tr><th scope="row">Status</th><td>Mainnet</td><td>Experimental</td><td class="us">Mainnet</td></tr>
       </tbody>
     </table>
     <p class="quiet">Solana core developers have proposed a Falcon signature syscall (SIMD-0416). If it ships, opeq can add Falcon as a second signature type. It does not need to wait for it.</p>
@@ -418,7 +418,7 @@ execute(id, calls)        setOwners / setThreshold
 
   <h2 id="faq">Questions</h2>
   <div class="faqs">
-      <details><summary>Is opeq live?</summary><p>Yes, as a beta on Solana mainnet and on Ethereum, Base, Arbitrum, Robinhood Chain and Elysium. Start with small amounts.</p></details>
+      <details><summary>Is opeq live?</summary><p>Yes, on Solana mainnet, Bitcoin, and on Ethereum, Base, Arbitrum, Robinhood Chain and Elysium.</p></details>
       <details><summary>When will quantum computers break Ed25519?</summary><p>Nobody knows. Published estimates range from five to twenty years. What is certain is that network-wide migrations take years, and that on Solana every public key is already visible on chain, as is the key of every EVM address that has sent a transaction.</p></details>
       <details><summary>Why not wait for Solana or Ethereum to add post-quantum signatures?</summary><p>A Falcon verification syscall has been proposed for Solana (SIMD-0416), and Ethereum researchers are working on post-quantum plans too. Protocol migrations are slow. opeq works today, on the networks as they are, and can adopt new signature types later.</p></details>
       <details><summary>Do I get a new address?</summary><p>Yes. Your opeq wallet is a new address. You move funds into it like into any other address. After that the address never changes.</p></details>

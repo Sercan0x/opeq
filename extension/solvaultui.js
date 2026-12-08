@@ -361,7 +361,7 @@ export function init(ctx) {
     const plan = await x.planTopup([ix], [], BigInt(rent));
     if (!(await x.ask({ ...x.tag(), title: `Create a ${threshold} of ${owners.length} multisig`,
       rows: [["Multisig ID", b58encode(ms), true], ["Deposit address", b58encode(vault), true], ...owners.map((o, i) => [`Owner ${i + 1}${i === 0 ? " (you)" : ""}`, `${b58encode(o.wallet)} (owner ID ${short(o.aid)})`, true]), ["Account rent", `${sol(rent)} SOL from your wallet`], ["Network fee", await x.fee(CU_VAULT)]],
-      notes: [{ text: `Moving funds will need ${threshold} of these ${owners.length} owners to approve, each from their own OPEQ wallet.` }, { text: "Funds go to the deposit address only. Share the multisig ID with the other owners so they can add it; never send funds to the multisig ID." }, { text: "Beta: the multisig program has had internal reviews only. Start with small amounts.", warn: true }, ...(plan.note ? [{ text: plan.note.trim() }] : [])] }, "Create"))) return;
+      notes: [{ text: `Moving funds will need ${threshold} of these ${owners.length} owners to approve, each from their own OPEQ wallet.` }, { text: "Funds go to the deposit address only. Share the multisig ID with the other owners so they can add it; never send funds to the multisig ID." }, ...(plan.note ? [{ text: plan.note.trim() }] : [])] }, "Create"))) return;
     const sig = await x.run("creating the vault, grinding the signature", [ix], plan, { cu: CU_VAULT, spend: BigInt(rent) });
     x.log(`multisig ${short(ms)} created: ${sig}`, "ok");
     await saveList([b58encode(ms), ...(await loadList()).filter((a) => a !== b58encode(ms))]);

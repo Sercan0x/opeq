@@ -3,7 +3,7 @@
   "name": "OPEQ Wallet (Devnet)",
   "short_name": "OPEQ",
   "version": "0.3.4",
-  "description": "A Solana wallet built to resist quantum computers. Hash-based one-time signatures, verified on chain. Devnet beta, test funds only.",
+  "description": "A Solana wallet built to resist quantum computers. Hash-based one-time signatures, verified on chain. Devnet, test funds only.",
   "minimum_chrome_version": "137",
   "icons": {
     "16": "icons/16.png",
