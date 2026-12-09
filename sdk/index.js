@@ -17,7 +17,7 @@ import { BitcoinWallet } from "./bitcoin.js";
 
 installLocks();
 
-export const VERSION = "0.3.0";
+export const VERSION = "0.4.0";
 
 export const NETWORKS = Object.freeze({
   mainnet: Object.freeze({ program: "HL598vrersxS5AUUV6NyzHgpSyK31xAmqMsqUhxzeKm8", genesis: "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d" }),
@@ -588,5 +588,5 @@ export function evmAccountAddress(words) {
 }
 
 export { MemoryStore, IdbStore, localCompute, parseUnits, formatUnits, checkAddress, b58encode, b58decode, hex, unhex, hexToBytes, bytesToHex };
-export { BitcoinWallet, verifySeal, verifyKit, tripwireAddresses } from "./bitcoin.js";
+export { BitcoinWallet, verifySeal, verifyKit, tripwireAddresses, cpuSolver, webgpuSolver } from "./bitcoin.js";
 export const lowLevel = Object.freeze({ wots: W, evmWots: E, protocol: P, mnemonic: M });

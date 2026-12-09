@@ -138,6 +138,7 @@ export function check(rec, master, k, tx) {
   const t = template(rec, k);
   const ok = tx.version === 2 && tx.ins.length === 1 && L.hex(tx.ins[0].txid) === L.hex(t.ins[0].txid) && tx.ins[0].vout === voutOf(rec, k) && tx.outs.length === 1 && tx.outs[0].value === t.outs[0].value && L.hex(tx.outs[0].script) === L.hex(t.outs[0].script);
   if (!ok) throw new Error(`withdrawal ${k + 1} does not pay the planned amount to the planned address`);
+  if (!Number.isSafeInteger(tx.locktime) || tx.locktime < 500000000 || tx.locktime > 1700000000 || !(tx.ins[0].sequence & 0x80000000)) throw new Error(`withdrawal ${k + 1} carries a time lock it should not have`);
   if (v3) {
     if (tx.ins[0].witness && tx.ins[0].witness.length) throw new Error(`withdrawal ${k + 1} carries witness data it should not have`);
     const r = S.verifyScript(tx.ins[0].scriptSig, b.script, S.CONSENSUS & ~(S.F.WITNESS | S.F.TAPROOT), { tx, index: 0 });
@@ -196,6 +197,12 @@ export async function fundingPlan(wallet, rec) {
   await wallet.checked(inputs);
   const outputs = rec.outputs.map((o) => ({ value: BigInt(o.value), script: L.unhex(o.script) }));
   if (unsignedTxid(inputs, outputs) !== rec.txid) throw new Error("the funding transaction no longer matches the solved withdrawals");
+  if (outputs.length > rec.steps.length + 1 || (outputs.length === rec.steps.length + 1) !== !!rec.change) throw new Error("the funding transaction has outputs the vault did not plan; nothing was signed");
+  if (rec.change) {
+    if (L.hex(outputs[rec.steps.length].script) !== L.hex(outputScript(rec.change, rec.net)) || !wallet.ownScripts().has(L.hex(outputScript(rec.change, rec.net)))) throw new Error("the funding transaction's change does not go to this wallet; nothing was signed");
+  }
+  const feeNow = inputs.reduce((n, i) => n + i.value, 0n) - outputs.reduce((n, o) => n + o.value, 0n);
+  if (feeNow !== BigInt(rec.fee)) throw new Error("the funding fee differs from the planned one; nothing was signed");
   const total = inputs.reduce((n, i) => n + i.value, 0n), out = outputs.reduce((n, o) => n + o.value, 0n);
   return { inputs, outputs, fee: total - out, send: outputs.slice(0, rec.steps.length).reduce((n, o) => n + o.value, 0n), change: rec.change, touched: [...new Set(inputs.map((i) => i.address))], total, rate: 0 };
 }

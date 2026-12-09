@@ -1,6 +1,6 @@
 # @opeqlabs/sdk
 
-Quantum-resistant accounts for Solana, Ethereum, Base, Arbitrum, Robinhood Chain and Elysium, x402 payments for AI agents under a spending limit the token contract enforces, and Bitcoin with hidden keys, private sending, a quantum tripwire and ownership seals.
+Quantum-resistant accounts for Solana, Ethereum, Base, Arbitrum, Robinhood Chain and Elysium, x402 payments for AI agents under a spending limit the token contract enforces, and Bitcoin with hidden keys, private sending, a quantum tripwire, ownership seals and the quantum vault, which locks bitcoin behind hash puzzles instead of a key.
 
 An OPEQ account is controlled by hash-based one-time keys (WOTS+ in a Merkle tree of 1024 keys) instead of an elliptic-curve key. A quantum computer that breaks Ed25519 or secp256k1 does not break it. This SDK lets you create those accounts, sign with them and verify their signatures from your own code.
 
@@ -8,7 +8,7 @@ It is the same code the OPEQ wallet runs. `src/` is copied byte for byte from th
 
 ## Status
 
-**Beta, not yet externally audited.** The audits planned for the wallet will cover this SDK too. Until then, use small amounts.
+**Not yet externally audited.** The audits planned for the wallet will cover this SDK too.
 
 **Upgrade authority.** The Solana program (`HL598vrersxS5AUUV6NyzHgpSyK31xAmqMsqUhxzeKm8`) can still be upgraded by the OPEQ team. The plan is to give that up after the audits. The program cannot move funds on its own: every transfer needs a one-time signature from the account's own key tree. The EVM account and factory contracts are not upgradeable.
 
@@ -81,7 +81,7 @@ acct.close();
 - The fee key (`feeAddress`) pays gas. It is an ordinary secp256k1 key, so keep only gas money on it.
 - `setup()` deploys the account contract and moves it to a key tree only this device knows. It needs gas on the fee key.
 
-## AI agents and x402 (beta)
+## AI agents and x402
 
 An agent can pay x402 services from an OPEQ account without holding the account's keys. The account gives an ordinary agent key a token allowance with one hash-based signature. The agent then pays with standard x402 `exact` transactions, and the SPL Token program refuses anything above the allowance.
 
@@ -131,7 +131,7 @@ await base.revokeAgent(agent.address, usdc);
 
 `examples/agent-x402.mjs` runs the whole exchange against a real x402 service: it asks, reads the `402` request, checks everything, pulls only what the agent is missing and pays. Tested on Base Sepolia against DECA Labs' sandbox.
 
-## Bitcoin (beta)
+## Bitcoin
 
 Bitcoin cannot check a hash-based signature yet, so this is not post-quantum cryptography. It protects Bitcoin the way today's Bitcoin allows: by keeping public keys off the chain, and by proving ownership early.
 
@@ -188,6 +188,36 @@ It checks the address and scriptPubKey, the exact PACT message, the BIP-322 tran
 
 A seal is `valid` only with its signature: `ownership: "proven"` and `timestamped: true`. A kit saved without signatures shows `commitmentTimestamped: true` at most, because nothing in it ties the timestamp to the address; rebuild it from the words with `includeSignatures: true` when you need to prove ownership. A kit may hold at most 500 seals and 600 different blocks.
 
+## Bitcoin quantum vault
+
+The vault locks bitcoin behind hash puzzles instead of a key, on Bitcoin as it runs today. The design is Espresso Systems' PQSB SegWit with pins: a P2WSH script that accepts a spend only when the transaction's own signature hashes land in narrow windows, so moving the coins takes a hash search that Shor's algorithm gives no shortcut for. Every withdrawal is solved before the coins go in and sealed under the words, so taking a part out later needs no solving and no server. It is the vault of the OPEQ wallet: a backup of a Standard or Strong vault made here loads in the wallet and the other way round. Maximum vaults stay in the wallet.
+
+```js
+import { BitcoinWallet, webgpuSolver, cpuSolver } from "@opeqlabs/sdk/bitcoin";
+
+const btc = await BitcoinWallet.open(words, { network: "main", store });
+await btc.scan();
+
+const vault = await btc.prepareVault({ amount: 1000000n, parts: 4, level: "standard" });
+await btc.solveVault(vault.id, { solver: await webgpuSolver(), onProgress: (p) => console.log(p) });
+const backup = await btc.exportVault(vault.id);
+await btc.lockVault(vault.id);
+
+await btc.takeOut(vault.id, 0);
+await btc.checkVault(vault.id);
+```
+
+- `prepareVault({ amount, parts, level, feeRate, withdrawFeeRate, maxFeePercent })` holds coins aside and fixes every amount, destination and fee. `level` is `"standard"` (88-bit) or `"strong"` (96-bit); `"test"` and `"unit"` work on signet only and protect nothing. Up to 10 parts; each comes back to a fresh address of this wallet. Lock and withdrawal fees above 5% of the amount are refused unless you pass a higher `maxFeePercent`.
+- `solveVault(id, { solver, onProgress, signal })` solves every part, checks it against Bitcoin's script rules and seals it. Pass an `AbortSignal` to pause; calling it again resumes. A Standard part needs about 2^42.6 tries: a few hours on a laptop graphics card with `webgpuSolver()` in a browser that has WebGPU. `cpuSolver()` runs in plain JavaScript at a few thousand tries a second, which is only enough for the `unit` level. A solver is any object with `load(vault, template, amount)` and `solve({ startNonce, shouldStop, onProgress })`, so you can bring your own GPU code.
+- `lockVault(id)` signs and broadcasts the exact funding transaction the parts were solved for. Nothing moves before it.
+- `takeOut(id, part)` broadcasts that part's ready withdrawal. `checkVault(id)` marks parts mined once both coin servers confirm them; `resendPart(id, part)` sends a dropped withdrawal again, unchanged.
+- `exportVault(id)` returns the backup file's text: the record signed by a key from the words and the withdrawals encrypted under them. `importVault(text)` checks the signature, every destination, the sealed kit and every withdrawal before adding the vault, and reads from the chain whether it is locked. A backup made with other words is refused.
+- `findVaults()` finds vault parts made with these words on any device, from the chain alone, and adds them for `solveVault()` to solve again to fresh addresses.
+- `vaults()` lists every vault with its parts; `cancelVault(id)` drops one that is not locked and frees its coins.
+- Coins held for a vault are never used by `send()`, and the vault's destination addresses are never handed out as receive addresses.
+
+Each part's withdrawal fee is fixed at setup. If it is too low when you take the part out, add a child transaction from the part's destination address. The sealed withdrawals are kept for a day after the last part is mined, so a dropped one can still be sent again.
+
 ## Verify without trusting anyone
 
 ```js
@@ -229,6 +259,7 @@ node sdk/test/attack.mjs
 node sdk/test/attack020.mjs
 node sdk/test/attack021.mjs
 node sdk/test/bitcoin.mjs
+node sdk/test/vault.mjs
 X402_FACILITATOR=https://x402.org/facilitator node sdk/test/e2e_agent_devnet.mjs <funded devnet keypair json>
 ```
 
@@ -238,6 +269,7 @@ X402_FACILITATOR=https://x402.org/facilitator node sdk/test/e2e_agent_devnet.mjs
 - `attack020.mjs` covers hostile inputs for 0.2.0: a lying RPC blockhash, payment requests that must be refused before any funds move, receiver and signing-domain checks, hostile execute calldata, short passwords, and secrets in logs.
 - `attack021.mjs` covers 0.2.1: a wallet record restored from an older copy is refused, because `FileStore` keeps a key counter mark next to each record.
 - `bitcoin.mjs` runs the Bitcoin wallet against a fake coin server and fake calendars: sends, pending spends shared through the store, exposed coins, seals from stamp to block, recovery kits and a verifier that refuses tampered seals.
+- `vault.mjs` runs the quantum vault end to end against a fake chain that checks every spend with Bitcoin's script rules: set up, solve on the CPU, back up, lock, take out, mined status, loading the backup on a second device, finding a vault from the words alone, pausing and cancelling, and refused tampered or foreign backups.
 - `attack.mjs` runs the attacks from the security review: lock races between processes, symlink and permission tricks on the wallet folder, signature forgeries against the verifiers, malformed amounts and data, shared fee keys, and packing a stray wallet file.
 
 ## License

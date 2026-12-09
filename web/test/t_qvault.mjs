@@ -11,14 +11,16 @@ const master = sha256(new TextEncoder().encode("qvault test words"));
 const key = BigInt("0x" + L.hex(sha256(new TextEncoder().encode("coin key")))) % (2n ** 255n);
 const addr = (i) => segwitEncode("tb", 0, sha256(new TextEncoder().encode("hot" + i)).slice(0, 20));
 const coinAddr = segwitEncode("tb", 0, hash160(compressed(key)));
+const changeAddr = segwitEncode("tb", 0, new Uint8Array(20).fill(5));
 const wallet = {
   net: "signet",
   freshMany: (branch, n) => Array.from({ length: n }, (_, i) => ({ address: addr(i) })),
   async vaultPlan(outputs, feeRate) {
     const input = { txid: "ab".repeat(32), vout: 1, value: 5_000_000n, address: coinAddr, key, branch: 0, index: 7 };
     const need = outputs.reduce((n, o) => n + o.value, 0n), fee = 3000n;
-    return { inputs: [input], outputs: [...outputs, { value: input.value - need - fee, script: Uint8Array.of(0, 20, ...new Uint8Array(20).fill(5)) }], fee, change: "change" };
+    return { inputs: [input], outputs: [...outputs, { value: input.value - need - fee, script: Uint8Array.of(0, 20, ...new Uint8Array(20).fill(5)) }], fee, change: changeAddr };
   },
+  ownScripts: () => new Set([L.hex(Uint8Array.of(0, 20, ...new Uint8Array(20).fill(5)))]),
   async key() { return { key }; },
   async checked(x) { return x; },
 };
