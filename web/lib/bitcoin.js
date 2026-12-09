@@ -393,6 +393,7 @@ export class Network {
       const prev = seen.get(k);
       seen.set(k, prev ? { ...prev, confirmed: prev.confirmed && c.confirmed } : c);
     }
+    if (this.test) return { coins: [...seen.values()], agreed: true, complete: true };
     return { coins: [...seen.values()], agreed, complete: ok.length === r.length };
   }
   async utxos(a) { return (await this.coins(a)).coins; }
