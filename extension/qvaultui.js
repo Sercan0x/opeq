@@ -155,7 +155,7 @@ function item(rec) {
       const r = el("div", "qv-part");
       r.append(el("span", "qv-k", `Part ${s.k + 1}`), el("span", "qv-v", `${btc.fmt(BigInt(s.slice))} BTC`), el("span", "qv-to", `to ${short(s.hot)}`));
       const id = sentOf(rec, s.k);
-      if (id && rec.mined && rec.mined[s.k]) r.append(link("qv-sent", "Mined, view", `${EXPLORER}/tx/${id}`));
+      if (id && rec.mined && rec.mined[s.k]) r.append(link("qv-sent", "Mined, view", `https://explorer.opeq.io/tx/${id}?net=${NET.mainnet ? "main" : "signet"}`));
       else if (id) r.append(button("btn btn-quiet btn-sm", isV3(rec.kind) ? "Sent to a miner, check" : "Sent, check", act(() => checkFlow(idOf(rec), s.k))));
       else r.append(button("btn btn-sm", "Take out", act(() => withdrawFlow(idOf(rec), s.k))));
       parts.append(r);
