@@ -25,7 +25,7 @@ function explorer(request, env, url) {
   if (request.method !== "GET" && request.method !== "HEAD") return new Response("Method not allowed", { status: 405 });
   if (url.pathname === "/" || url.pathname === "/explorer" || url.pathname === "/explorer.html") {
     const inner = new URL(url);
-    inner.pathname = "/explorer.html";
+    inner.pathname = "/explorer";
     return env.ASSETS.fetch(new Request(inner, request));
   }
   if (EXPLORER_FILES.has(url.pathname) || url.pathname.startsWith("/lib/") || url.pathname.startsWith("/assets/")) return env.ASSETS.fetch(request);

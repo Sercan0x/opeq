@@ -170,7 +170,7 @@ def deploy(db, salt, admin, assets_jwt):
             {"type": "secret_text", "name": "ADMIN", "text": admin},
             {"type": "assets", "name": "ASSETS"},
         ],
-        "assets": {"jwt": assets_jwt, "config": {"html_handling": "auto-trailing-slash", "not_found_handling": "none", "_headers": headers}},
+        "assets": {"jwt": assets_jwt, "config": {"html_handling": "auto-trailing-slash", "not_found_handling": "none", "run_worker_first": True, "_headers": headers}},
         "observability": {"enabled": False},
     }
     with open(WORKER, "rb") as f:
