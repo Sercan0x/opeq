@@ -1,0 +1,4 @@
+CREATE TABLE IF NOT EXISTS events (net TEXT NOT NULL, kind TEXT NOT NULL, txid TEXT NOT NULL, idx INTEGER NOT NULL, family TEXT NOT NULL, value INTEGER, height INTEGER NOT NULL, time INTEGER NOT NULL, outpoint TEXT, prev TEXT, PRIMARY KEY (net, kind, txid, idx));
+CREATE INDEX IF NOT EXISTS events_recent ON events (net, height DESC);
+CREATE INDEX IF NOT EXISTS events_outpoint ON events (net, outpoint);
+CREATE TABLE IF NOT EXISTS state (net TEXT PRIMARY KEY, height INTEGER NOT NULL, seeded INTEGER NOT NULL DEFAULT 0, updated INTEGER NOT NULL DEFAULT 0)

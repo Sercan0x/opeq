@@ -3,54 +3,63 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src https://mempool.space https://blockstream.info; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://mempool.space https://blockstream.info; base-uri 'none'; form-action 'none'; object-src 'none'">
 <meta name="referrer" content="no-referrer">
 <title>OPEQ Quantum Explorer</title>
-<meta name="description" content="Paste a Bitcoin transaction and see whether it was spent through a quantum-resistant hash puzzle, at what level, and check it against Bitcoin's rules in your browser.">
+<meta name="description" content="A block explorer for quantum-resistant Bitcoin: every hash-puzzle lock and spend on Bitcoin, signet and testnet4, with each script checked in your browser.">
 <meta property="og:title" content="OPEQ Quantum Explorer">
+<meta property="og:description" content="Every quantum-resistant spend on Bitcoin, checked in your browser.">
 <link rel="canonical" href="https://explorer.opeq.io/">
-<meta property="og:description" content="Check a quantum-resistant Bitcoin spend yourself, in your browser.">
 <meta name="theme-color" content="#070b11">
-<link rel="icon" href="../../assets/mark.svg" type="image/svg+xml">
-<link rel="stylesheet" href="app.css">
-<link rel="stylesheet" href="scan.css">
-<link rel="stylesheet" href="explorer.css">
-<script type="module" src="explorer.js"></script>
+<link rel="icon" href="/assets/mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/app.css">
+<link rel="stylesheet" href="/explorer.css">
+<script type="module" src="/explorer.js"></script>
 </head>
 <body>
-<header class="bar">
-  <a class="brand" href="https://opeq.io/"><img src="../../assets/logo.svg" alt="opeq" width="88" height="28"></a>
-  <a class="back" href="https://opeq.io/">opeq.io</a>
+<header class="xbar">
+  <a class="xbrand" href="/" id="home-link"><img src="/assets/logo.svg" alt="opeq" width="80" height="26"><span>Quantum Explorer</span></a>
+  <form class="xsearch" id="search" autocomplete="off">
+    <label class="sr" for="q">Search</label>
+    <input id="q" type="text" spellcheck="false" placeholder="Search a transaction id or address">
+    <button class="btn btn-solid" type="submit">Search</button>
+  </form>
+  <label class="sr" for="net">Network</label>
+  <select id="net"><option value="main">Bitcoin</option><option value="signet">Signet</option><option value="testnet4">Testnet4</option></select>
 </header>
 
-<main class="scan">
-  <h1>Quantum Explorer</h1>
-  <p class="lede">Paste a Bitcoin transaction. This page fetches it from public Bitcoin servers, finds out which inputs were unlocked by a hash puzzle instead of a key, reads the security level from the script, and runs every puzzle through Bitcoin's script rules right here in your browser.</p>
-
-  <form class="probe" id="probe" autocomplete="off">
-    <label class="sr" for="txid">Transaction id</label>
-    <input id="txid" type="text" spellcheck="false" placeholder="Paste a transaction id (64 hex characters)">
-    <label class="sr" for="net">Network</label>
-    <select id="net"><option value="auto">Any network</option><option value="main">Bitcoin</option><option value="signet">Signet</option></select>
-    <button class="btn btn-solid" id="go" type="submit">Check</button>
-  </form>
+<main class="xmain">
   <p class="err" id="err" role="alert"></p>
-  <p class="ex">Try one: <button class="link" type="button" data-tx="82d8786c1d70fc93d07d9f2187629fd71836f15b109e3e7177dc4e1fdb9e4d24" data-net="signet">a vault withdrawal from the OPEQ extension</button>, <button class="link" type="button" data-tx="1259431f74db7732241fba0fdc45f6d6dbfeb49fa47e85c4812099e1bd40c402" data-net="signet">a vault found from the words on OPEQ USB</button>.</p>
 
-  <section class="result hidden" id="result" aria-live="polite">
-    <p class="tag mono" id="r-tag"></p>
-    <h2 id="r-title"></h2>
-    <p class="say" id="r-say"></p>
-    <dl class="facts" id="r-facts"></dl>
-    <div id="r-inputs"></div>
-    <div class="actions"><a class="btn btn-line" id="r-link" target="_blank" rel="noopener noreferrer">Open on mempool.space</a><button class="btn btn-line" id="r-copy" type="button">Copy link to this check</button></div>
+  <section id="v-home" class="view">
+    <h1>Quantum-resistant Bitcoin, block by block</h1>
+    <p class="lede">Every coin locked by a hash puzzle instead of a key, and every spend that opened one, found by scanning each new block. Open any of them to see its script byte by byte and check it in your browser.</p>
+    <div class="stats" id="stats"></div>
+    <h2 class="sub">Latest</h2>
+    <div class="table-wrap"><table class="xt"><thead><tr><th>Block</th><th>Event</th><th>Design</th><th class="num">Amount</th><th>Transaction</th></tr></thead><tbody id="recent"></tbody></table></div>
+    <p class="hint" id="indexed"></p>
+  </section>
+
+  <section id="v-tx" class="view hidden">
+    <p class="crumb"><a href="/" data-home>Explorer</a> / Transaction</p>
+    <h1 id="t-title"></h1>
+    <p class="lede" id="t-say"></p>
+    <dl class="facts" id="t-facts"></dl>
+    <div id="t-inputs"></div>
+    <div class="actions"><a class="btn btn-line" id="t-link" target="_blank" rel="noopener noreferrer">Open on mempool.space</a><button class="btn btn-line" id="t-copy" type="button">Copy link</button></div>
+  </section>
+
+  <section id="v-addr" class="view hidden">
+    <p class="crumb"><a href="/" data-home>Explorer</a> / Address</p>
+    <h1 class="mono-h" id="a-title"></h1>
+    <dl class="facts" id="a-facts"></dl>
+    <div class="table-wrap"><table class="xt"><thead><tr><th>Block</th><th>Transaction</th><th class="num">Received</th><th class="num">Sent</th></tr></thead><tbody id="a-txs"></tbody></table></div>
   </section>
 
   <section class="notes">
-    <h2>What this page checks</h2>
-    <p>A normal Bitcoin input is unlocked by a signature from an elliptic-curve key. Once the key's public half is on chain, a large enough quantum computer could work out the private key. A hash-puzzle input is different: the coins are locked by a script that only accepts a transaction whose own signature hashes land in narrow windows, so the spender has to search with hashing. Shor's algorithm gives no shortcut for that.</p>
-    <p>The page recognises three families: PQSB SegWit with pins (Espresso Systems' design, used by OPEQ's default vaults), PQSB Legacy (Espresso Systems, used by OPEQ's maximum levels), and the QSB family (StarkWare's QSB and Fireblocks' PQB). For PQSB scripts it reads the exact-length rules in the script and computes the security level from them.</p>
-    <p>The script check runs OPEQ's own Bitcoin interpreter, the same code the wallet uses to check every withdrawal before funding. It agrees with Bitcoin Core's own test vectors. The transaction id you paste goes only to mempool.space and blockstream.info to fetch the data; OPEQ never sees it.</p>
+    <h2>What this explorer shows</h2>
+    <p>A normal Bitcoin coin is unlocked by a signature from an elliptic-curve key. Once that key's public half is on chain, a large enough quantum computer could work out the private key. A hash-puzzle coin is locked by a script that only accepts a transaction whose own signature hashes land in narrow windows, so the spender has to search with hashing, and Shor's algorithm gives no shortcut for that.</p>
+    <p>It recognises PQSB SegWit with pins and PQSB Legacy (Espresso Systems' designs, used by OPEQ's vaults) by matching each script against the published template opcode by opcode, and the QSB family (StarkWare's QSB, Fireblocks' PQB) by its shape. Every script is run through OPEQ's own Bitcoin interpreter right in your browser. Blocks come from mempool.space; transactions are checked against their ids before anything is shown.</p>
   </section>
 </main>
 </body>

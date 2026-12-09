@@ -16,7 +16,13 @@ export function varint(n) {
 }
 
 export function parseTx(bytes) {
-  let p = 0;
+  const r = parseTxAt(bytes, 0);
+  if (r.end !== bytes.length) throw new Error("trailing bytes after the transaction");
+  return r.tx;
+}
+
+export function parseTxAt(bytes, start) {
+  let p = start;
   const rd = (n) => { if (p + n > bytes.length) throw new Error("truncated transaction"); const o = bytes.subarray(p, p + n); p += n; return o; };
   const rdU32 = () => { const b = rd(4); return (b[0] | (b[1] << 8) | (b[2] << 16)) + b[3] * 2 ** 24; };
   const vi = () => {
@@ -49,8 +55,7 @@ export function parseTx(bytes) {
   }
   if (segwit) for (const inp of ins) { const n = vi(); for (let k = 0; k < n; k++) inp.witness.push(rd(vi()).slice()); }
   const locktime = rdU32();
-  if (p !== bytes.length) throw new Error("trailing bytes after the transaction");
-  return { version, ins, outs, locktime };
+  return { tx: { version, ins, outs, locktime }, end: p };
 }
 
 export function serializeLegacy(tx) {
