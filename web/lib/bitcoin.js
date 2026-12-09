@@ -432,8 +432,12 @@ export class Network {
     if (!ok.every((b) => b.root === ok[0].root && b.hash === ok[0].hash)) throw new Error("the two coin servers disagree about a block");
     return ok[0];
   }
-  async status(txid) {
+  async status(txid, strict = false) {
     const r = await this.each((e) => e.get(`/tx/${txid}/status`));
+    if (strict && !this.test) {
+      const ok = r.filter((x) => x.ok);
+      return { known: ok.length > 0, confirmed: ok.length === r.length && ok.every((x) => x.value && x.value.confirmed === true) };
+    }
     const hit = r.find((x) => x.ok);
     if (hit) return { known: true, confirmed: hit.value.confirmed === true };
     return { known: false, definite: r.every((x) => x.error && x.error.status === 404) };

@@ -2,7 +2,7 @@ import * as QVa from "./lib/qvault.js";
 import { V4Gpu } from "./lib/qv4gpu.js";
 import { V3Gpu } from "./lib/qv3gpu.js";
 import * as Q3 from "./lib/qv3.js";
-import { Slipstream } from "./lib/bitcoin.js";
+import { Slipstream, MAX_FEE_RATE } from "./lib/bitcoin.js";
 import * as Q4 from "./lib/qv4.js";
 import * as L from "./lib/legacy.js";
 import { txid as txidOf } from "./lib/quantum.js";
@@ -17,6 +17,7 @@ const V3_SECONDS = { "v3-124": 40, "v3-132": 200, "v3-140": 14000, "v3-test": 2 
 const SHORT = { "v4-88": "standard, 88-bit", "v4-96": "strong, 96-bit", "v4-test": "test level", "v4-unit": "unit test", "v3-124": "maximum, 124-bit", "v3-132": "maximum, 132-bit", "v3-140": "maximum, 140-bit", "v3-test": "test level" };
 const isV3 = (kind) => QVa.schemeOf(kind) === "v3";
 const V3_MAINNET = false;
+const KIT_KEEP = 24 * 3600 * 1000;
 const RATE_KEY = "opeq:qv-rate";
 const GO_KEY = "opeq:qv-go";
 const DEFAULT_RATE = 3e8;
@@ -55,7 +56,7 @@ function norm(rec) {
   if (!rec.wtx) rec.wtx = {};
   for (const [k, v] of Object.entries(rec.solved || {})) if (typeof v === "string" && !rec.wtx[k]) { try { rec.wtx[k] = txidOf(L.parseTx(L.unhex(v))); } catch { delete rec.solved[k]; } }
   if (rec.kit) rec.solved = {};
-  if (rec.kit && rec.status === "funded" && rec.steps.every((s) => rec.mined && rec.mined[s.k])) delete rec.kit;
+  if (rec.kit && rec.status === "funded" && rec.steps.every((s) => rec.mined && rec.mined[s.k] && Date.now() - rec.mined[s.k] > KIT_KEEP)) delete rec.kit;
   return rec;
 }
 
@@ -88,7 +89,7 @@ async function onChain(rec, master, wallet) {
   if (isV3(rec.kind)) { const k = await txKnown(wallet, rec.txid); if (k.known) return true; if (rec.lockSent && !k.definite) throw new Error("could not check whether the lock already reached a miner; try again in a minute"); return false; }
   const st = rec.steps[0];
   const idx = Number.isSafeInteger(st.index) ? st.index : rec.firstIndex;
-  const a = await wallet.api.address(QVa.vaultAddress(master, idx, rec.kind, rec.net));
+  const a = await wallet.api.address(QVa.vaultAddress(master, idx, rec.kind, rec.net), !wallet.api.test);
   return a.funded > 0;
 }
 const say = (id, text) => { const e = $(id); if (e) e.textContent = text; };
@@ -214,11 +215,12 @@ async function watchMined() {
   watching = true; watchAt = Date.now();
   let changed = false;
   try {
-    const wallet = await btc.ready();
+    const wallet = btc.current && btc.current();
+    if (!wallet || !wallet.api) return;
     for (const [id, k] of waiting) {
       const rec = byId(id);
       if (!rec || (rec.mined && rec.mined[k])) continue;
-      const st = await txKnown(wallet, sentOf(rec, k)).catch(() => null);
+      const st = await wallet.api.status(sentOf(rec, k), true).catch(() => null);
       const cur = st && st.known && st.confirmed ? byId(id) : null;
       if (cur && sentOf(cur, k) === sentOf(rec, k)) { cur.mined = { ...(cur.mined || {}), [k]: Date.now() }; saveRec(cur); changed = true; }
     }
@@ -248,8 +250,8 @@ async function prepareFlow() {
   const tranches = Number($("bt-qv-n").value);
   const kind = $("bt-qv-level").value;
   const market = await wallet.api.feeRate();
-  const feeRate = isV3(kind) ? Math.ceil(market * 1.5) : market;
-  const withdrawFeeRate = isV3(kind) ? Math.max(10, 2 * market) : Math.max(2, market);
+  const feeRate = isV3(kind) ? Math.min(MAX_FEE_RATE, Math.ceil(market * 1.5)) : market;
+  const withdrawFeeRate = isV3(kind) ? Math.min(MAX_FEE_RATE, Math.max(10, 2 * market)) : Math.max(2, market);
   if (isV3(kind) && tranches > 5) throw new Error("Maximum vaults take at most 5 parts, so the lock stays within Bitcoin's size limits");
   const s = ui.session();
   wallet.reserved = reserved();
