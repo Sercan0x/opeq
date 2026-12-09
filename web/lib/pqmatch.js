@@ -44,7 +44,7 @@ export function looksLike(script) {
   const { ops, bad } = L.scriptOps(script);
   if (bad) return null;
   const count = (op) => ops.filter((o) => o.op === op).length;
-  if (count(0xa6) > 0 && count(0xae) + count(0xaf) > 0 && script.length >= 2000) return { id: "qsb-family", name: "QSB family", note: "Looks like StarkWare's QSB or Fireblocks' PQB: hash-to-signature puzzles with deleted dummy signatures." };
+  if (count(0xa6) >= 3 && count(0x7a) >= 40 && count(0xae) + count(0xaf) >= 2 && script.length >= 2000) return { id: "qsb-family", name: "QSB family", note: "Looks like StarkWare's QSB or Fireblocks' PQB: hash-to-signature puzzles with deleted dummy signatures." };
   if (count(0xab) >= 4 && count(0x82) >= 4) return { id: "pqsb-like", name: "PQSB-style script", note: "Has the shape of an Espresso PQSB script but does not match a known template." };
   return null;
 }

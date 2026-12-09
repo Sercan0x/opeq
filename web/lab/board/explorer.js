@@ -130,6 +130,7 @@ async function txView(txid) {
   const pq = r.inputs.filter((x) => x.fam);
   const good = pq.filter((x) => x.verdict && x.verdict.ok);
   $("t-title").textContent = pq.length ? (good.length === pq.length ? `Quantum-resistant spend: ${pq.length === 1 ? "1 input" : `${pq.length} inputs`} unlocked by a hash puzzle` : "A hash-puzzle input failed the script check") : r.locks.length ? `Locks coins in ${r.locks.length === 1 ? "a hash-puzzle output" : `${r.locks.length} hash-puzzle outputs`}` : "No hash-puzzle inputs in this transaction";
+  if (pq.some((x) => x.fam.bits < 80)) $("t-title").textContent += ", at a test level";
   $("t-say").textContent = pq.length ? "These coins were locked by a hash puzzle. Spending them took a hash search, which Shor's algorithm cannot shortcut; a key alone could not move them." : r.locks.length ? "Its outputs are bare hash-puzzle scripts, visible on chain from the start." : "Every input here was unlocked by a key or by a script this explorer does not recognise as a quantum-resistant design. SegWit vault locks are plain P2WSH outputs, so they only show their puzzle when they are spent.";
   const facts = $("t-facts");
   const fact = (k, v) => facts.append(el("dt", null, k), el("dd", null, v));
@@ -186,6 +187,7 @@ async function addrView(addr) {
   fact("Received", `${btc(cs.funded_txo_sum || 0)} in ${cs.funded_txo_count || 0} outputs`);
   fact("Sent", `${btc(cs.spent_txo_sum || 0)} in ${cs.spent_txo_count || 0} outputs`);
   fact("Balance", btc((cs.funded_txo_sum || 0) - (cs.spent_txo_sum || 0)));
+  fact("Source", "totals as reported by the Bitcoin server; open a transaction to check it");
   fact("Kind", addr.length === 62 || addr.length === 63 ? "P2WSH script address: a SegWit vault shows its puzzle when it is spent" : "address");
   for (const t of (Array.isArray(txs) ? txs : []).slice(0, 50)) {
     let got = 0, sent = 0;

@@ -1,4 +1,5 @@
-import { scanBlock, blockHash, blockTime } from "./lib/pqindex.js";
+import { scanBlock, blockHash, blockTime, verifyBlock, txidOf } from "./lib/pqindex.js";
+import * as L from "./lib/legacy.js";
 
 const NETS = { main: ["https://blockstream.info/api", "https://mempool.space/api"], signet: ["https://blockstream.info/signet/api", "https://mempool.space/signet/api"], testnet4: ["https://mempool.space/testnet4/api"] };
 const START = { main: null, signet: 334100, testnet4: null };
@@ -21,29 +22,55 @@ async function get(net, path, binary) {
   throw last;
 }
 
+const MAX_SATS = 2_100_000_000_000_000;
+
+async function prevOut(net, outpoint) {
+  const [ptx, pv] = outpoint.split(":");
+  if (!/^[0-9a-f]{64}$/.test(ptx)) throw new Error("bad outpoint");
+  const hex = await get(net, `/tx/${ptx}/hex`);
+  if (!/^[0-9a-f]+$/.test(hex)) throw new Error("bad transaction hex");
+  const tx = L.parseTx(L.unhex(hex));
+  if (txidOf(tx) !== ptx) throw new Error("a server sent a transaction that does not match its id");
+  const out = tx.outs[Number(pv)];
+  if (!out) throw new Error("outpoint does not exist");
+  return out;
+}
+
 async function indexBlock(env, net, height) {
   const hash = await get(net, `/block-height/${height}`);
   if (!/^[0-9a-f]{64}$/.test(hash)) throw new Error("bad block hash");
   const raw = await get(net, `/block/${hash}/raw`, true);
   if (blockHash(raw) !== hash) throw new Error("block does not match its hash");
+  const v = verifyBlock(raw);
   const time = blockTime(raw);
   const r = scanBlock(raw);
   const stmts = [];
   const ins = env.DB.prepare("INSERT OR IGNORE INTO events (net, kind, txid, idx, family, value, height, time, outpoint, prev) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)");
-  for (const l of r.locks) stmts.push(ins.bind(net, "lock", l.txid, l.idx, l.family, Number(l.value), height, time, `${l.txid}:${l.idx}`, null));
+  for (const l of r.locks) {
+    const value = Number(l.value);
+    if (Number.isSafeInteger(value) && value >= 0 && value <= MAX_SATS) stmts.push(ins.bind(net, "lock", l.txid, l.idx, l.family, value, height, time, `${l.txid}:${l.idx}`, null));
+  }
   for (const s of r.spends) {
-    let value = null;
-    try { const [ptx, pv] = s.prev.split(":"); const j = JSON.parse(await get(net, `/tx/${ptx}`)); value = j.vout && j.vout[Number(pv)] ? j.vout[Number(pv)].value : null; } catch {}
+    const out = await prevOut(net, s.prev);
+    if (out.script.length !== 34 || out.script[0] !== 0 || out.script[1] !== 32 || L.hex(out.script.subarray(2)) !== s.program) continue;
+    const value = Number(out.value);
+    if (!Number.isSafeInteger(value) || value < 0 || value > MAX_SATS) continue;
     stmts.push(ins.bind(net, "spend", s.txid, s.idx, s.family, value, height, time, null, s.prev));
   }
-  if (r.bigInputs.length) {
-    const ph = r.bigInputs.map((_, i) => `?${i + 2}`).join(",");
-    const known = await env.DB.prepare(`SELECT outpoint, family, value FROM events WHERE net = ?1 AND kind = 'lock' AND outpoint IN (${ph})`).bind(net, ...r.bigInputs.map((b) => b.prev)).all();
+  for (let c = 0; c < r.bigInputs.length; c += 90) {
+    const chunk = r.bigInputs.slice(c, c + 90);
+    const ph = chunk.map((_, i) => `?${i + 2}`).join(",");
+    const known = await env.DB.prepare(`SELECT outpoint, family, value FROM events WHERE net = ?1 AND kind = 'lock' AND outpoint IN (${ph})`).bind(net, ...chunk.map((b) => b.prev)).all();
     const map = new Map((known.results || []).map((k) => [k.outpoint, k]));
-    for (const b of r.bigInputs) { const k = map.get(b.prev); if (k) stmts.push(ins.bind(net, "spend", b.txid, b.idx, k.family, k.value, height, time, null, b.prev)); }
+    for (const b of chunk) { const k = map.get(b.prev); if (k) stmts.push(ins.bind(net, "spend", b.txid, b.idx, k.family, k.value, height, time, null, b.prev)); }
   }
-  if (stmts.length) await env.DB.batch(stmts);
-  return stmts.length;
+  stmts.push(env.DB.prepare("INSERT OR REPLACE INTO blocks (net, height, hash, prev) VALUES (?1, ?2, ?3, ?4)").bind(net, height, v.hash, v.prev));
+  await env.DB.batch(stmts);
+  return v;
+}
+
+async function linked(env, net, height) {
+  return env.DB.prepare("SELECT hash, prev FROM blocks WHERE net = ?1 AND height = ?2").bind(net, height).first();
 }
 
 async function backfill(env, net, count) {
@@ -57,7 +84,9 @@ async function backfill(env, net, count) {
   }
   let h = row.next, done = 0;
   while (done < count && h >= FLOOR[net]) {
-    await indexBlock(env, net, h);
+    const above = await linked(env, net, h + 1);
+    const v = await indexBlock(env, net, h);
+    if (above && above.prev !== v.hash) throw new Error(`block ${h} does not link to the stored block above it`);
     h--; done++;
     await env.DB.prepare("UPDATE back SET next = ?2 WHERE net = ?1").bind(net, h).run();
   }
@@ -78,8 +107,17 @@ async function indexNet(env, net) {
     await env.DB.prepare("UPDATE state SET seeded = 1 WHERE net = ?1").bind(net).run();
   }
   let h = st.height;
-  for (let n = 0; n < PER_RUN && h < tip; n++) {
-    await indexBlock(env, net, h + 1);
+  for (let n = 0; n < PER_RUN && h < tip - 1; n++) {
+    const below = await linked(env, net, h);
+    const v = await indexBlock(env, net, h + 1);
+    if (below && below.prev !== null && below.hash !== v.prev) {
+      await env.DB.batch([
+        env.DB.prepare("DELETE FROM events WHERE net = ?1 AND height >= ?2").bind(net, h),
+        env.DB.prepare("DELETE FROM blocks WHERE net = ?1 AND height >= ?2").bind(net, h),
+        env.DB.prepare("UPDATE state SET height = ?2, updated = ?3 WHERE net = ?1").bind(net, h - 1, Date.now()),
+      ]);
+      return;
+    }
     h++;
     await env.DB.prepare("UPDATE state SET height = ?2, updated = ?3 WHERE net = ?1").bind(net, h, Date.now()).run();
   }
@@ -91,8 +129,8 @@ async function api(env, url) {
   const net = url.searchParams.get("net") || "main";
   if (!Object.prototype.hasOwnProperty.call(NETS, net)) return json({ error: "unknown network" }, 400);
   if (url.pathname === "/api/recent") {
-    const limit = Math.min(100, Math.max(1, Number(url.searchParams.get("limit")) || 30));
-    const before = Number(url.searchParams.get("before")) || 2 ** 31;
+    const limit = Math.min(100, Math.max(1, Math.floor(Number(url.searchParams.get("limit"))) || 30));
+    const before = Math.min(2 ** 31, Math.max(0, Math.floor(Number(url.searchParams.get("before"))) || 2 ** 31));
     const r = await env.DB.prepare("SELECT kind, txid, idx, family, value, height, time, prev FROM events WHERE net = ?1 AND height < ?2 ORDER BY height DESC, txid LIMIT ?3").bind(net, before, limit).all();
     return json({ net, events: r.results || [] });
   }
@@ -107,19 +145,20 @@ async function api(env, url) {
   if (url.pathname === "/api/tx") {
     const txid = url.searchParams.get("txid") || "";
     if (!/^[0-9a-f]{64}$/.test(txid)) return json({ error: "bad txid" }, 400);
-    const r = await env.DB.prepare("SELECT kind, txid, idx, family, value, height, time, prev FROM events WHERE net = ?1 AND (txid = ?2 OR prev LIKE ?3)").bind(net, txid, `${txid}:%`).all();
+    const r = await env.DB.prepare("SELECT kind, txid, idx, family, value, height, time, prev FROM events WHERE net = ?1 AND txid = ?2 UNION SELECT kind, txid, idx, family, value, height, time, prev FROM events WHERE net = ?1 AND prev >= ?3 AND prev < ?4").bind(net, txid, `${txid}:`, `${txid};`).all();
     return json({ net, events: r.results || [] });
   }
   return json({ error: "not found" }, 404);
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (request.method !== "GET" && request.method !== "HEAD") return new Response("Method not allowed", { status: 405 });
     if (url.pathname === "/api/run") {
-      const key = request.headers.get("x-run-key") || "";
-      if (!env.RUN_KEY || key.length !== env.RUN_KEY.length || key !== env.RUN_KEY) return json({ error: "not found" }, 404);
+      const digest = async (t) => new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t)));
+      const [ga, gb] = await Promise.all([digest(request.headers.get("x-run-key") || ""), digest(env.RUN_KEY || "")]);
+      if (!env.RUN_KEY || !crypto.subtle.timingSafeEqual(ga, gb)) return json({ error: "not found" }, 404);
       const out = {};
       for (const net of (url.searchParams.get("net") || Object.keys(NETS).join(",")).split(",").filter((n) => Object.prototype.hasOwnProperty.call(NETS, n))) {
         const t0 = Date.now();
@@ -127,7 +166,14 @@ export default {
       }
       return new Response(JSON.stringify(out), { headers: { "content-type": "application/json", "cache-control": "no-store" } });
     }
-    if (url.pathname.startsWith("/api/")) return api(env, url);
+    if (url.pathname.startsWith("/api/")) {
+      const cache = caches.default, key = new Request(url.toString(), { method: "GET" });
+      const hit = await cache.match(key);
+      if (hit) return hit;
+      const res = await api(env, url);
+      if (res.status === 200) ctx.waitUntil(cache.put(key, res.clone()));
+      return res;
+    }
     if (PAGES.has(url.pathname) || /^\/(tx|address)\/[0-9A-Za-z]{1,100}$/.test(url.pathname)) {
       const inner = new URL(url);
       inner.pathname = "/explorer";

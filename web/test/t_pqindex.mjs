@@ -28,5 +28,15 @@ ok(match(b140, false) && match(b140, false).id === "pqsb-legacy-140", "a 140-bit
 const a = annotate(b96, match(b96, true));
 ok(a.filter((x) => x.role.startsWith("the owner's commitment")).length === 79 && a.filter((x) => x.role.startsWith("co-signing key")).length === 1 && a.filter((x) => x.role.startsWith("exact-length rule")).length === 9, "annotation labels 79 commitments, the co-signing key and 9 exact-length rules");
 ok(blockHash(raw120).length === 64 && [...blockTxs(raw120)].length >= 2, "block parsing walks every transaction");
+import { verifyBlock } from "../lib/pqindex.js";
+let allOk = true;
+for (const line of [...v4, ...v1]) { try { verifyBlock(L.unhex(line.trim())); } catch (e) { allOk = false; console.log(e.message); break; } }
+ok(allOk, "every regtest block passes the work, merkle root and witness commitment checks");
+const forged = L.unhex(v4[119].trim()); forged[forged.length - 10] ^= 1;
+let caught = ""; try { verifyBlock(forged); } catch (e) { caught = e.message; }
+ok(/merkle|commitment|trailing|bytes/.test(caught), `a block with one changed byte is refused (${caught})`);
+const badwork = L.unhex(v4[119].trim()); badwork[72] = 0x00; badwork[73] = 0x00; badwork[74] = 0x01; badwork[75] = 0x03;
+let w = ""; try { verifyBlock(badwork); } catch (e) { w = e.message; }
+ok(/target/.test(w), "a block that does not meet its target is refused");
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
