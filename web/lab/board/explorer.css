@@ -4,6 +4,8 @@
 .xsearch { flex: 1 1 320px; display: flex; gap: 8px; min-width: 0; }
 .xsearch input { flex: 1; min-width: 0; font-family: var(--mono); font-size: 13.5px; color: #fff; background: #070b11; border: 1px solid #2e3c50; border-radius: 8px; padding: 10px 12px; outline: none; }
 .xsearch input:focus { border-color: var(--ice); }
+.xsite { flex: 0 0 auto; color: var(--text-2); font-size: 13.5px; text-decoration: none; border: 1px solid var(--rule-2); border-radius: 8px; padding: 9px 12px; }
+.xsite:hover { color: #fff; border-color: #fff; }
 .xbar select { width: auto; flex: 0 0 auto; font: inherit; font-size: 13.5px; color: #fff; background: #070b11; border: 1px solid #2e3c50; border-radius: 8px; padding: 9px 10px; }
 .btn { display: inline-flex; align-items: center; justify-content: center; font: inherit; font-size: 13.5px; font-weight: 500; text-decoration: none; padding: 9px 15px; border-radius: 6px; border: 1px solid transparent; cursor: pointer; }
 .btn-solid { background: #fff; color: #070b11; }
