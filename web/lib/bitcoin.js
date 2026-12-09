@@ -12,6 +12,7 @@ export const NETWORKS = {
 export const GAP = [10, 5];
 export const DUST = 294n;
 export const MAX_FEE_RATE = 500;
+export const TEST_MAX_FEE_RATE = 25;
 export function dustFor(script) {
   if (script[0] === 0x76) return 546n;
   if (script[0] === 0xa9) return 540n;
@@ -405,7 +406,7 @@ export class Network {
     let rate = Math.ceil(this.test ? Math.min(Math.max(...all), 3 * Math.min(...all)) : Math.max(...all));
     if (all.length === this.list.length) this.agreedFee = rate;
     else if (this.agreedFee) rate = Math.max(rate, this.agreedFee);
-    return Math.min(rate, MAX_FEE_RATE);
+    return Math.min(rate, this.test ? TEST_MAX_FEE_RATE : MAX_FEE_RATE);
   }
   async broadcast(txhex) {
     const errs = [];
