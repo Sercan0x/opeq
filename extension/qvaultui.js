@@ -206,8 +206,30 @@ function goVault(force) {
   }, 500);
 }
 
+let watchAt = 0, watching = false;
+async function watchMined() {
+  if (watching || Date.now() - watchAt < 60000 || !ui || !ui.session()) return;
+  const waiting = records().filter((r) => r.net === NETNAME && r.status === "funded").flatMap((r) => r.steps.filter((st) => sentOf(r, st.k) && !(r.mined && r.mined[st.k])).map((st) => [idOf(r), st.k]));
+  if (!waiting.length) return;
+  watching = true; watchAt = Date.now();
+  let changed = false;
+  try {
+    const wallet = await btc.ready();
+    for (const [id, k] of waiting) {
+      const rec = byId(id);
+      if (!rec || (rec.mined && rec.mined[k])) continue;
+      const st = await txKnown(wallet, sentOf(rec, k)).catch(() => null);
+      const cur = st && st.known && st.confirmed ? byId(id) : null;
+      if (cur && sentOf(cur, k) === sentOf(rec, k)) { cur.mined = { ...(cur.mined || {}), [k]: Date.now() }; saveRec(cur); changed = true; }
+    }
+    if (changed) { await persist(); paint(); }
+  } catch {} finally { watching = false; }
+}
+setInterval(() => { const box = $("bt-qv-list"); if (box && box.offsetParent && !document.hidden) watchMined(); }, 30000);
+
 export function paint() {
   if (!ui || !ui.session()) return;
+  setTimeout(watchMined, 0);
   const list = records().filter((r) => r.net === NETNAME).reverse();
   say("bt-qv-open-sub", summary(list));
   const box = $("bt-qv-list");
