@@ -6,7 +6,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; object-src 'none'">
 <meta name="referrer" content="no-referrer">
 <title>How to use OPEQ</title>
-<meta name="description" content="A step-by-step guide to the OPEQ wallet: install, create, activate, send, swap, EVM networks, bridge and multisig, with real screenshots.">
+<meta name="description" content="A step-by-step guide to the OPEQ wallet: install, create, activate, send, swap, EVM networks, bridge, Bitcoin and its quantum vault, and multisig, with real screenshots.">
 <meta name="theme-color" content="#070b11">
 <link rel="icon" href="../../assets/mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="app.css">
@@ -38,6 +38,8 @@
   <ul>
     <li><a href="#evm">EVM networks</a></li>
     <li><a href="#bridge">Bridge</a></li>
+    <li><a href="#bitcoin">Bitcoin</a></li>
+    <li><a href="#vault">Bitcoin quantum vault</a></li>
   </ul>
   <p class="toc-h">Together</p>
   <ul>
@@ -127,7 +129,7 @@
   <p>The same 24 words also open an OPEQ account on Ethereum, Base, Arbitrum, Robinhood Chain and Elysium, with the same address on all five. Pick a network in the menu at the top right.</p>
   <figure class="shot"><img src="../../assets/guide-networks.png" alt="The network menu" loading="lazy"></figure>
   <ol class="steps">
-    <li><b>Fund the gas key.</b> Copy the <b>gas key</b> address (the red bar) and send it a little ETH on that network, for example 0.0005 ETH on Base. Like the fee key on Solana, it only pays gas.</li>
+    <li><b>Fund the gas key.</b> Copy the <b>gas key</b> address (the red bar) and send it a little ETH on that network (HYPE on Elysium), for example 0.0005 ETH on Base. Like the fee key on Solana, it only pays gas.</li>
     <li><b>Press Set up.</b> It takes up to three transactions, once per network.</li>
     <li><b>Receive at your account address</b> (the big one at the top), only on these five networks. Before a large deposit, send a small test amount: some exchanges cannot withdraw to smart-account addresses.<figure class="shot"><img src="../../assets/guide-evm-setup.png" alt="An EVM network before setup, with the account address, the gas key and the Set up button" loading="lazy"></figure></li>
   </ol>
@@ -141,6 +143,25 @@
     <li>Wait a few seconds. The wallet follows the bridge until it says <b>Bridge done</b>.<figure class="shot"><img src="../../assets/guide-bridge-done.png" alt="Bridge done: the funds arrived on Base" loading="lazy"></figure></li>
   </ol>
   <p class="quiet">The bridge is run by Relay. Your deposit is signed with a quantum-resistant key; Relay's delivery on the other network is not, so you rely on Relay until it arrives. OPEQ takes no fee.</p>
+
+  <h2 id="bitcoin">Bitcoin</h2>
+  <p>Pick <b>Bitcoin</b> in the network menu. The same 24 words open it; there is nothing to activate.</p>
+  <ol class="steps">
+    <li><b>Receive.</b> Copy the address under your balance. It is used once: after it receives, the wallet shows a new one.</li>
+    <li><b>Send.</b> Paste the address and amount and press <b>Review send</b>. Each address you spend from is emptied in one spend and the change goes to a new address, so no coin waits behind a public key.</li>
+  </ol>
+  <p class="quiet">This hides your keys; it is not post-quantum cryptography, which Bitcoin does not support yet. For coins you want locked against a quantum computer, use the quantum vault.</p>
+
+  <h2 id="vault">Bitcoin quantum vault</h2>
+  <p>Lock bitcoin behind hash puzzles instead of a key. Press <b>Quantum vault</b> on the Bitcoin screen; it opens in its own tab.</p>
+  <ol class="steps">
+    <li><b>Set up.</b> Enter the amount, how many parts to split it into and the level: Standard (88-bit) or Strong (96-bit). Press <b>Set up vault</b> and read the window: fees, parts and solving time.</li>
+    <li><b>Solve.</b> Your graphics card solves the way out of every part. Keep the tab open; you can pause and resume. Nothing has moved yet.</li>
+    <li><b>Save backup.</b> Optional but wise: it saves the vault and its solved withdrawals to a file, encrypted under your words.</li>
+    <li><b>Lock coins.</b> The coins go into the vault with a normal transaction.</li>
+    <li><b>Take out.</b> When you need a part, press <b>Take out</b>. It goes to a fresh address of your wallet with nothing to compute. The part turns to <b>Mined, view</b> on its own once it is in a block.</li>
+  </ol>
+  <p class="quiet">On another computer or browser, <b>Load a backup</b> brings a vault back as it was. Without the file, <b>Find my vaults</b> finds it from your words and solves it again.</p>
 
   <h2 id="multisig">Multisig</h2>
   <p>A shared vault that moves funds only after several OPEQ wallets approve, for example 2 of 3. Optional: your normal wallet works exactly as before. Open the <b>Multisig</b> tab.</p>
@@ -179,7 +200,7 @@
   <div class="faqs">
     <details><summary>"The fee key is empty"</summary><p>The fee key needs a little SOL to pay fees. Normally your wallet tops it up by itself; if the wallet itself is also low, send about 0.01 SOL to the fee key address in the left panel.</p></details>
     <details><summary>I sent funds to the fee key by mistake</summary><p>They are not lost. When the fee key holds more than about 0.03 SOL, the wallet shows a <b>Move to wallet</b> button that moves the extra into your OPEQ wallet.</p></details>
-    <details><summary>"The gas key needs about … ETH"</summary><p>On EVM networks, send a little ETH on that network to the gas key address (the red bar). It only pays gas.</p></details>
+    <details><summary>"The gas key needs about … ETH"</summary><p>On EVM networks, send a little ETH on that network (HYPE on Elysium) to the gas key address (the red bar). It only pays gas.</p></details>
     <details><summary>"This copy of the wallet is not signing yet"</summary><p>Your words are active in another browser or device. Press <b>Use on this device</b> to make this copy the only one that signs; the other copy stops. If you never entered your words anywhere else, someone else has them: create a new wallet now and move everything to it.</p></details>
     <details><summary>The USB app says "OPEQ stopped"</summary><p>The files on the stick don't match the official release. Don't type your password or words. Delete everything in OPEQ-USB except the <b>data</b> folder, copy a fresh OPEQ-USB from the official zip, and put the data folder back.</p></details>
     <details><summary>More details</summary><p>The <a href="docs.html">docs</a> explain how everything works, with addresses and the full specification.</p></details>
