@@ -15,7 +15,7 @@ HERE = os.path.join(ROOT, "explorer")
 SCRIPT = "opeq-explorer"
 DATABASE = "opeq-explorer"
 HOST = "explorer.opeq.io"
-CRON = "*/5 * * * *"
+CRON = "*/2 * * * *"
 
 
 def lib_closure(start):
@@ -78,6 +78,11 @@ def database():
     return db
 
 
+def run_key():
+    with open(os.path.expanduser("~/.opeq-explorer-key")) as f:
+        return f.read().strip()
+
+
 def deploy():
     db = database()
     jwt = upload_assets(assets())
@@ -86,7 +91,7 @@ def deploy():
     meta = {
         "main_module": "worker.js",
         "compatibility_date": "2026-09-01",
-        "bindings": [{"type": "d1", "name": "DB", "id": db}, {"type": "assets", "name": "ASSETS"}],
+        "bindings": [{"type": "d1", "name": "DB", "id": db}, {"type": "assets", "name": "ASSETS"}, {"type": "secret_text", "name": "RUN_KEY", "text": run_key()}],
         "assets": {"jwt": jwt, "config": {"html_handling": "auto-trailing-slash", "not_found_handling": "none", "run_worker_first": True, "_headers": headers}},
         "observability": {"enabled": True},
     }

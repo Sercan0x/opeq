@@ -57,7 +57,7 @@ async function home() {
   const sp = sum("spend"), lk = sum("lock");
   const card = (big, label, note) => { const c = el("div", "stat"); c.append(el("b", null, big), el("span", null, label)); if (note) c.append(el("em", null, note)); return c; };
   stats.append(card(String(sp.n), "hash-puzzle spends", `${btc(sp.sats)} moved`), card(String(lk.n), "hash-puzzle locks seen", `${btc(lk.sats)} locked at the time`), card(btc(s.openLocks.sats), "still locked", `${s.openLocks.n} open lock${s.openLocks.n === 1 ? "" : "s"} with a visible script`), card(String(s.rows.filter((x) => x.kind === "spend" && x.family.startsWith("pqsb-segwit")).reduce((n, x) => n + x.n, 0)), "SegWit vault withdrawals", "PQSB with pins, OPEQ's default"));
-  if (!r.events.length) { const tr = el("tr"); const td = el("td", null, "Nothing found yet on this network since indexing started."); td.colSpan = 5; tr.append(td); rec.append(tr); }
+  if (!r.events.length) { const tr = el("tr"); const td = el("td", null, s.live ? "No hash-puzzle locks or spends in the scanned blocks yet." : "This network has no list. Search a transaction id to check it."); td.colSpan = 5; tr.append(td); rec.append(tr); }
   for (const e of r.events) {
     const tr = el("tr");
     const ev = el("td"); ev.append(el("span", `pill ${e.kind}`, e.kind === "lock" ? "Lock" : "Spend"));
@@ -65,7 +65,7 @@ async function home() {
     tr.append(el("td", null, Number(e.height).toLocaleString("en-US")), ev, el("td", null, FAMILY[e.family] || e.family), el("td", "num", btc(e.value)), tdx);
     rec.append(tr);
   }
-  $("indexed").textContent = s.indexed ? `Indexed up to block ${Number(s.indexed.height).toLocaleString("en-US")} on ${NAMES[net]}, updated ${new Date(s.indexed.updated).toLocaleString()}. New blocks are scanned every few minutes.` : "Indexing has not started on this network yet.";
+  $("indexed").textContent = !s.live ? `${NAMES[net]} is not indexed. Search any ${NAMES[net]} transaction id above to check it.` : s.indexed ? `Scanned ${s.from ? `from block ${Number(s.from).toLocaleString("en-US")} ` : ""}up to block ${Number(s.indexed.height).toLocaleString("en-US")} on ${NAMES[net]}, updated ${new Date(s.indexed.updated).toLocaleString("en-US")}. New blocks are scanned every two minutes.` : "Indexing has not started on this network yet.";
 }
 
 async function analyse(txid) {

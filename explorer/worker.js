@@ -1,23 +1,30 @@
 import { scanBlock, blockHash, blockTime } from "./lib/pqindex.js";
 
-const NETS = { main: "https://mempool.space/api", signet: "https://mempool.space/signet/api", testnet4: "https://mempool.space/testnet4/api" };
+const NETS = { main: ["https://blockstream.info/api", "https://mempool.space/api"], signet: ["https://blockstream.info/signet/api", "https://mempool.space/signet/api"], testnet4: ["https://mempool.space/testnet4/api"] };
 const START = { main: null, signet: 334100, testnet4: null };
 const SEEDS = { main: [975813, 975838], signet: [], testnet4: [] };
-const PER_RUN = 3;
+const PER_RUN = 4;
+const INDEXED = ["main", "signet"];
+const FLOOR = { main: 970000, signet: 330000 };
 const PAGES = new Set(["/", "/explorer", "/explorer.html"]);
 const FILES = new Set(["/explorer.js", "/explorer.css"]);
 
-async function get(url, binary) {
-  const r = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(20000), headers: { "user-agent": "opeq-explorer" } });
-  if (!r.ok) throw new Error(`${url} answered ${r.status}`);
-  return binary ? new Uint8Array(await r.arrayBuffer()) : (await r.text()).trim();
+async function get(net, path, binary) {
+  let last = null;
+  for (const base of NETS[net]) {
+    try {
+      const r = await fetch(base + path, { redirect: "manual", signal: AbortSignal.timeout(15000), headers: { "user-agent": "opeq-explorer" } });
+      if (!r.ok) { last = new Error(`${base}${path} answered ${r.status}`); continue; }
+      return binary ? new Uint8Array(await r.arrayBuffer()) : (await r.text()).trim();
+    } catch (e) { last = new Error(`${base}${path}: ${e && e.name}`); }
+  }
+  throw last;
 }
 
 async function indexBlock(env, net, height) {
-  const api = NETS[net];
-  const hash = await get(`${api}/block-height/${height}`);
+  const hash = await get(net, `/block-height/${height}`);
   if (!/^[0-9a-f]{64}$/.test(hash)) throw new Error("bad block hash");
-  const raw = await get(`${api}/block/${hash}/raw`, true);
+  const raw = await get(net, `/block/${hash}/raw`, true);
   if (blockHash(raw) !== hash) throw new Error("block does not match its hash");
   const time = blockTime(raw);
   const r = scanBlock(raw);
@@ -26,7 +33,7 @@ async function indexBlock(env, net, height) {
   for (const l of r.locks) stmts.push(ins.bind(net, "lock", l.txid, l.idx, l.family, Number(l.value), height, time, `${l.txid}:${l.idx}`, null));
   for (const s of r.spends) {
     let value = null;
-    try { const [ptx, pv] = s.prev.split(":"); const j = JSON.parse(await get(`${api}/tx/${ptx}`)); value = j.vout && j.vout[Number(pv)] ? j.vout[Number(pv)].value : null; } catch {}
+    try { const [ptx, pv] = s.prev.split(":"); const j = JSON.parse(await get(net, `/tx/${ptx}`)); value = j.vout && j.vout[Number(pv)] ? j.vout[Number(pv)].value : null; } catch {}
     stmts.push(ins.bind(net, "spend", s.txid, s.idx, s.family, value, height, time, null, s.prev));
   }
   if (r.bigInputs.length) {
@@ -39,9 +46,26 @@ async function indexBlock(env, net, height) {
   return stmts.length;
 }
 
+async function backfill(env, net, count) {
+  let row = await env.DB.prepare("SELECT next FROM back WHERE net = ?1").bind(net).first();
+  if (!row) {
+    const st = await env.DB.prepare("SELECT height FROM state WHERE net = ?1").bind(net).first();
+    if (!st) throw new Error("forward indexing has not started");
+    const start = (START[net] ?? null) !== null ? START[net] - 1 : st.height - 7;
+    await env.DB.prepare("INSERT INTO back (net, next) VALUES (?1, ?2)").bind(net, start).run();
+    row = { next: start };
+  }
+  let h = row.next, done = 0;
+  while (done < count && h >= FLOOR[net]) {
+    await indexBlock(env, net, h);
+    h--; done++;
+    await env.DB.prepare("UPDATE back SET next = ?2 WHERE net = ?1").bind(net, h).run();
+  }
+  return { next: h, floor: FLOOR[net] };
+}
+
 async function indexNet(env, net) {
-  const api = NETS[net];
-  const tip = Number(await get(`${api}/blocks/tip/height`));
+  const tip = Number(await get(net, `/blocks/tip/height`));
   if (!Number.isSafeInteger(tip) || tip <= 0) throw new Error("bad tip");
   let st = await env.DB.prepare("SELECT height, seeded FROM state WHERE net = ?1").bind(net).first();
   if (!st) {
@@ -76,7 +100,9 @@ async function api(env, url) {
     const r = await env.DB.prepare("SELECT kind, family, COUNT(*) AS n, COALESCE(SUM(value), 0) AS sats FROM events WHERE net = ?1 GROUP BY kind, family").bind(net).all();
     const open = await env.DB.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(value), 0) AS sats FROM events l WHERE l.net = ?1 AND l.kind = 'lock' AND NOT EXISTS (SELECT 1 FROM events s WHERE s.net = l.net AND s.kind = 'spend' AND s.prev = l.outpoint)").bind(net).first();
     const st = await env.DB.prepare("SELECT height, updated FROM state WHERE net = ?1").bind(net).first();
-    return json({ net, rows: r.results || [], openLocks: open || { n: 0, sats: 0 }, indexed: st || null });
+    const run = await env.DB.prepare("SELECT at, error FROM runs WHERE net = ?1").bind(net).first();
+    const back = await env.DB.prepare("SELECT next FROM back WHERE net = ?1").bind(net).first();
+    return json({ net, rows: r.results || [], openLocks: open || { n: 0, sats: 0 }, indexed: INDEXED.includes(net) ? st || null : null, from: back ? Math.max(back.next + 1, FLOOR[net]) : null, lastRun: run || null, live: INDEXED.includes(net) });
   }
   if (url.pathname === "/api/tx") {
     const txid = url.searchParams.get("txid") || "";
@@ -91,6 +117,16 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (request.method !== "GET" && request.method !== "HEAD") return new Response("Method not allowed", { status: 405 });
+    if (url.pathname === "/api/run") {
+      const key = request.headers.get("x-run-key") || "";
+      if (!env.RUN_KEY || key.length !== env.RUN_KEY.length || key !== env.RUN_KEY) return json({ error: "not found" }, 404);
+      const out = {};
+      for (const net of (url.searchParams.get("net") || Object.keys(NETS).join(",")).split(",").filter((n) => Object.prototype.hasOwnProperty.call(NETS, n))) {
+        const t0 = Date.now();
+        try { const back = url.searchParams.get("back") ? await backfill(env, net, Math.min(10, Number(url.searchParams.get("back")) || 4)) : (await indexNet(env, net), null); out[net] = { ok: true, ms: Date.now() - t0, back }; } catch (e) { out[net] = { ok: false, error: String(e && e.stack || e).slice(0, 600) }; }
+      }
+      return new Response(JSON.stringify(out), { headers: { "content-type": "application/json", "cache-control": "no-store" } });
+    }
     if (url.pathname.startsWith("/api/")) return api(env, url);
     if (PAGES.has(url.pathname) || /^\/(tx|address)\/[0-9A-Za-z]{1,100}$/.test(url.pathname)) {
       const inner = new URL(url);
@@ -102,8 +138,10 @@ export default {
     return Response.redirect(`https://opeq.io${url.pathname}`, 302);
   },
   async scheduled(event, env, ctx) {
-    for (const net of Object.keys(NETS)) {
-      try { await indexNet(env, net); } catch (e) { console.log(`index ${net}: ${e.message}`); }
+    for (const net of INDEXED) {
+      let msg = null;
+      try { await indexNet(env, net); } catch (e) { msg = String(e && e.message || e).slice(0, 300); console.log(`index ${net}: ${msg}`); }
+      try { await env.DB.prepare("INSERT INTO runs (net, at, error) VALUES (?1, ?2, ?3) ON CONFLICT (net) DO UPDATE SET at = ?2, error = ?3").bind(net, Date.now(), msg).run(); } catch {}
     }
   },
 };
