@@ -7,7 +7,7 @@ const enc = new TextEncoder();
 
 export const NETWORKS = {
   main: { hrp: "bc", coin: 0, p2pkh: 0x00, p2sh: 0x05, api: ["https://mempool.space/api", "https://blockstream.info/api"] },
-  signet: { hrp: "tb", coin: 1, p2pkh: 0x6f, p2sh: 0xc4, api: ["https://mempool.space/signet/api", "https://blockstream.info/signet/api"] },
+  signet: { hrp: "tb", coin: 1, p2pkh: 0x6f, p2sh: 0xc4, api: ["https://mempool.space/signet/api", "https://blockstream.info/signet/api"], test: true },
 };
 export const GAP = [10, 5];
 export const DUST = 294n;
@@ -353,8 +353,9 @@ export class Esplora {
 }
 
 export class Network {
-  constructor(bases, pace = 300) {
+  constructor(bases, pace = 300, test = false) {
     this.list = bases.map((b) => (typeof b === "string" ? new Esplora(b, 0) : b));
+    this.test = test;
     this.paceBase = pace;
   }
   get pace() { return this.paceBase && this.list.some((e) => Date.now() - (e.hit || 0) < 120000) ? Math.max(this.paceBase, 1500) : this.paceBase; }
@@ -401,7 +402,7 @@ export class Network {
   }
   async feeRate() {
     const all = await this.both((e) => e.feeRate()).catch(() => { throw new Error("could not get a fee rate from the Bitcoin network; try again in a minute"); });
-    let rate = Math.ceil(Math.max(...all));
+    let rate = Math.ceil(this.test ? Math.min(Math.max(...all), 3 * Math.min(...all)) : Math.max(...all));
     if (all.length === this.list.length) this.agreedFee = rate;
     else if (this.agreedFee) rate = Math.max(rate, this.agreedFee);
     return Math.min(rate, MAX_FEE_RATE);
@@ -480,7 +481,7 @@ export class BtcWallet {
     for (const i of [84, NETWORKS[net].coin, 0]) { const next = await hardened(node, i); node.chain.fill(0); node = next; }
     const w = new BtcWallet();
     w.net = net;
-    w.api = api || new Network(NETWORKS[net].api);
+    w.api = api || new Network(NETWORKS[net].api, 300, !!NETWORKS[net].test);
     w.branches = [await hardened(node, 0), await hardened(node, 1)];
     node.chain.fill(0);
     w.cache = new Map();

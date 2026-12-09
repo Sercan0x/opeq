@@ -205,6 +205,8 @@ ok(wu.view.find((r) => r.address === u0).balance === 0n && wu.incoming() >= 8000
 
 const feeNet = new B.Network([{ feeRate: async () => 2 }, { feeRate: async () => 40 }]);
 ok((await feeNet.feeRate()) === 40, "the higher of the two fee estimates is used, so one server cannot make a spend stall");
+const testFeeNet = new B.Network([{ feeRate: async () => 1 }, { feeRate: async () => 3900 }], 300, true);
+ok((await testFeeNet.feeRate()) === 3, "on a test network one server's absurd estimate is held to three times the other");
 const wbad = await B.BtcWallet.fromMaster(zeros, "main", api5);
 wbad.setPending([{ txid: "aa".repeat(32), inputs: ["x"], change: null, at: 1 }, { txid: "bb".repeat(32), inputs: ["cc".repeat(32) + ":0"], change: { evil: 1 }, at: 1 }, { txid: "dd".repeat(32), inputs: ["ee".repeat(32) + ":1"], change: null, at: Date.now() + 1e12 }]);
 ok(wbad.pending.length === 1 && wbad.pending[0].at <= Date.now(), "malformed pending records are dropped and a future time is clamped");
