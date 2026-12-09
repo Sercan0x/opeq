@@ -69,6 +69,28 @@ async function indexBlock(env, net, height) {
   return v;
 }
 
+async function respend(env, net, limit) {
+  const open = await env.DB.prepare("SELECT l.txid, l.idx, l.family, l.value, l.outpoint FROM events l WHERE l.net = ?1 AND l.kind = 'lock' AND NOT EXISTS (SELECT 1 FROM events s WHERE s.net = l.net AND s.kind = 'spend' AND s.prev = l.outpoint) ORDER BY l.height LIMIT ?2").bind(net, limit).all();
+  const found = [];
+  for (const l of open.results || []) {
+    const os = JSON.parse(await get(net, `/tx/${l.txid}/outspend/${l.idx}`));
+    if (!os || os.spent !== true || !/^[0-9a-f]{64}$/.test(os.txid || "") || !os.status || os.status.confirmed !== true || !Number.isSafeInteger(os.status.block_height)) continue;
+    const hex = await get(net, `/tx/${os.txid}/hex`);
+    const tx = L.parseTx(L.unhex(hex));
+    if (txidOf(tx) !== os.txid) throw new Error("a server sent a spender that does not match its id");
+    const i = tx.ins.findIndex((x) => L.hex(x.txid.slice().reverse()) === l.txid && x.vout === l.idx);
+    if (i < 0) continue;
+    const bhash = await get(net, `/block-height/${os.status.block_height}`);
+    const raw = await get(net, `/block/${bhash}/raw`, true);
+    if (blockHash(raw) !== bhash) throw new Error("block does not match its hash");
+    verifyBlock(raw);
+    if (!scanBlock(raw).bigInputs.some((b) => b.txid === os.txid) && !L.hex(raw).includes(hex)) continue;
+    await env.DB.prepare("INSERT OR IGNORE INTO events (net, kind, txid, idx, family, value, height, time, outpoint, prev) VALUES (?1, 'spend', ?2, ?3, ?4, ?5, ?6, ?7, NULL, ?8)").bind(net, os.txid, i, l.family, l.value, os.status.block_height, blockTime(raw), l.outpoint).run();
+    found.push(os.txid);
+  }
+  return { checked: (open.results || []).length, found };
+}
+
 async function linked(env, net, height) {
   return env.DB.prepare("SELECT hash, prev FROM blocks WHERE net = ?1 AND height = ?2").bind(net, height).first();
 }
@@ -162,7 +184,7 @@ export default {
       const out = {};
       for (const net of (url.searchParams.get("net") || Object.keys(NETS).join(",")).split(",").filter((n) => Object.prototype.hasOwnProperty.call(NETS, n))) {
         const t0 = Date.now();
-        try { const back = url.searchParams.get("back") ? await backfill(env, net, Math.min(10, Number(url.searchParams.get("back")) || 4)) : (await indexNet(env, net), null); out[net] = { ok: true, ms: Date.now() - t0, back }; } catch (e) { out[net] = { ok: false, error: String(e && e.stack || e).slice(0, 600) }; }
+        try { if (url.searchParams.get("respend")) { out[net] = { ok: true, respend: await respend(env, net, Math.min(40, Number(url.searchParams.get("respend")) || 10)) }; continue; } const back = url.searchParams.get("back") ? await backfill(env, net, Math.min(10, Number(url.searchParams.get("back")) || 4)) : (await indexNet(env, net), null); out[net] = { ok: true, ms: Date.now() - t0, back }; } catch (e) { out[net] = { ok: false, error: String(e && e.stack || e).slice(0, 600) }; }
       }
       return new Response(JSON.stringify(out), { headers: { "content-type": "application/json", "cache-control": "no-store" } });
     }
