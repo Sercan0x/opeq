@@ -6,7 +6,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; object-src 'none'">
 <meta name="referrer" content="no-referrer">
 <title>opeq SDK</title>
-<meta name="description" content="@opeqlabs/sdk: quantum-resistant accounts for Solana and EVM networks in your own code. Create accounts, send, rekey and verify OPEQ signatures offline.">
+<meta name="description" content="@opeqlabs/sdk: quantum-resistant accounts for Solana and EVM networks, x402 payments for AI agents, and Bitcoin with the quantum vault, in your own code.">
 <meta name="theme-color" content="#070b11">
 <link rel="icon" href="../../assets/mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="app.css">
@@ -30,6 +30,9 @@
   <ul>
     <li><a href="#solana">Solana</a></li>
     <li><a href="#evm">EVM</a></li>
+    <li><a href="#agents">AI agents</a></li>
+    <li><a href="#bitcoin">Bitcoin</a></li>
+    <li><a href="#vault">Bitcoin quantum vault</a></li>
     <li><a href="#verify">Verify offline</a></li>
   </ul>
   <p class="toc-h">Details</p>
@@ -42,14 +45,16 @@
 </nav>
 <main class="doc">
   <h1>SDK</h1>
-  <p class="meta">@opeqlabs/sdk 0.3.0.</p>
+  <p class="meta">@opeqlabs/sdk 0.4.0.</p>
 
   <h2 id="overview">Overview</h2>
   <p>The OPEQ SDK puts quantum-resistant accounts into your own code. An OPEQ account is controlled by one-time hash-based keys (WOTS+ in a Merkle tree of 1024 keys) instead of an elliptic-curve key, so a quantum computer that breaks Ed25519 or secp256k1 does not break it.</p>
   <p>It is the same code the OPEQ wallet runs. The library is copied byte for byte from the wallet, and the test suite fails if the two ever differ. It has no dependencies and is open source under the Apache 2.0 license.</p>
   <dl class="list">
-    <div><dt>Networks</dt><dd>Solana, Ethereum, Base, Arbitrum, Robinhood Chain and Elysium</dd></div>
+    <div><dt>Networks</dt><dd>Solana, Ethereum, Base, Arbitrum, Robinhood Chain, Elysium and Bitcoin</dd></div>
     <div><dt>Accounts</dt><dd>Create, recover from 24 words, activate or set up, send, run any transaction, rekey</dd></div>
+    <div><dt>Bitcoin</dt><dd>One-time addresses, private sending, the quantum tripwire, ownership seals, and the quantum vault</dd></div>
+    <div><dt>AI agents</dt><dd>x402 payments under a spending limit you set and can revoke</dd></div>
     <div><dt>Verification</dt><dd>Check any OPEQ signature offline, with no network calls</dd></div>
     <div><dt>Runs in</dt><dd>Node.js 20 or later, and any current browser</dd></div>
     <div><dt>Source</dt><dd><a href="https://github.com/Sercan0x/opeq/tree/main/sdk" target="_blank" rel="noopener noreferrer">github.com/Sercan0x/opeq/tree/main/sdk</a></dd></div>
@@ -128,6 +133,30 @@ acct.close();</pre>
     <li><code>setup()</code> deploys the account contract and moves it to a key tree only this device knows.</li>
   </ul>
 
+  <h2 id="agents">AI agents</h2>
+  <p>Give an AI agent its own small key and a token allowance from your OPEQ account. The agent pays for services with x402 inside that limit; the token contract enforces it, and you can revoke it at any time. Everything else in the account stays behind its hash-based signature. The README shows the Solana and EVM calls.</p>
+
+  <h2 id="bitcoin">Bitcoin</h2>
+  <pre>import { BitcoinWallet } from "@opeqlabs/sdk";
+import { FileStore } from "@opeqlabs/sdk/filestore";
+
+const btc = await BitcoinWallet.open(words, { network: "main", store: await FileStore.open("./wallet") });
+await btc.scan();
+await btc.send(to, 25000n);
+await btc.tripwire();
+await btc.seal();</pre>
+  <p>Bitcoin cannot check a hash-based signature yet, so this part keeps public keys off the chain instead: every address receives once and is emptied in one spend, and on mainnet spends go privately to a miner. The quantum tripwire watches coins only a quantum computer could move, and ownership seals timestamp proof that your addresses were yours. This hides your keys; it is not post-quantum cryptography.</p>
+
+  <h2 id="vault">Bitcoin quantum vault</h2>
+  <pre>import { BitcoinWallet, webgpuSolver } from "@opeqlabs/sdk/bitcoin";
+
+const vault = await btc.prepareVault({ amount: 1000000n, parts: 4, level: "standard" });
+await btc.solveVault(vault.id, { solver: await webgpuSolver() });
+const backup = await btc.exportVault(vault.id);
+await btc.lockVault(vault.id);
+await btc.takeOut(vault.id, 0);</pre>
+  <p>The vault locks bitcoin behind hash puzzles instead of a key (Espresso Systems' PQSB SegWit with pins, at 88 or 96 bits). Every withdrawal is solved on a graphics card before the coins go in and sealed under the words, so taking a part out needs no solving and no server. Backups load in the OPEQ wallet and the other way round, and <code>findVaults()</code> brings a vault back from the words alone. Bring your own GPU code by passing any object with <code>load</code> and <code>solve</code>.</p>
+
   <h2 id="verify">Verify offline</h2>
   <pre>import { verifySolanaInstruction, verifyEvmExecute } from "@opeqlabs/sdk";
 
@@ -149,7 +178,7 @@ verifyEvmExecute(calldata, { chainId, account, epoch, pubSeed, root });</pre>
   </ul>
 
   <h2 id="tests">Tests</h2>
-  <p>The JavaScript code is checked against vectors from an independent Python implementation, and every result must be byte-identical. End-to-end tests run full accounts on a local EVM chain and on Solana devnet, and an attack suite replays the issues found in the security review before release. The commands are in the <a href="https://github.com/Sercan0x/opeq/tree/main/sdk" target="_blank" rel="noopener noreferrer">README</a>.</p>
+  <p>The JavaScript code is checked against vectors from an independent Python implementation, and every result must be byte-identical. End-to-end tests run full accounts on a local EVM chain and on Solana devnet, an attack suite replays the issues found in the security review before release, and the Bitcoin vault runs end to end against a test chain that checks every spend with Bitcoin's script rules. The commands are in the <a href="https://github.com/Sercan0x/opeq/tree/main/sdk" target="_blank" rel="noopener noreferrer">README</a>.</p>
 </main>
 </div>
 </body>
