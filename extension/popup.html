@@ -48,6 +48,7 @@
     <div class="mlist">
       <button type="button" data-go="wallets"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="9" width="13" height="6" rx="3"/><rect x="16" y="10" width="5" height="4" rx="1"/></svg>Wallets</button>
       <button type="button" data-go="tokens"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="9" r="5"/><circle cx="15" cy="15" r="5"/></svg>Tokens</button>
+      <button type="button" data-go="stake" id="go-stake"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18h16M6 14h12M8 10h8M10 6h4"/></svg>Stake</button>
       <button type="button" data-go="multisig"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="12" r="3"/><circle cx="16" cy="7" r="3"/><circle cx="16" cy="17" r="3"/></svg>Multisig</button>
       <button type="button" data-go="activity"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>Activity</button>
     </div>
@@ -395,6 +396,7 @@
         <button class="tab" role="tab" id="tab-tokens" aria-controls="pane-tokens" aria-selected="false" type="button">Tokens</button>
         <button class="tab" role="tab" id="tab-keys" aria-controls="pane-keys" aria-selected="false" type="button">Keys</button>
         <button class="tab" role="tab" id="tab-vaults" aria-controls="pane-vaults" aria-selected="false" type="button">Multisig</button>
+        <button class="tab" role="tab" id="tab-stake" aria-controls="pane-stake" aria-selected="false" type="button">Stake</button>
       </div>
       <div class="pane" role="tabpanel" id="pane-send" aria-labelledby="tab-send">
         <div id="w-send-box">
@@ -472,6 +474,21 @@
           <p class="ok" id="ag-ok"></p><p class="err" id="ag-err" role="alert"></p>
           </details>
         </div>
+      </div>
+      <div class="pane hidden" role="tabpanel" id="pane-stake" aria-labelledby="tab-stake">
+        <h2 class="silk"><span>PCIE_4</span><b>stake</b></h2>
+        <p class="hint">Stake SOL with a validator and earn rewards. The stake account is controlled by this wallet's quantum-resistant signature, not by an Ed25519 key.</p>
+        <div class="ms-list" id="st-list"></div>
+        <div class="row"><button class="btn btn-quiet btn-sm" id="st-refresh" type="button">Refresh</button></div>
+        <label class="f" for="st-amt">Amount in SOL</label><input type="text" id="st-amt" inputmode="decimal" placeholder="1" autocomplete="off">
+        <label class="f" for="st-val">Validator</label><select id="st-val"><option value="">Loading validators...</option></select>
+        <div class="hidden" id="st-vote-box"><label class="f" for="st-vote-in">Validator vote account</label><input type="text" id="st-vote-in" spellcheck="false" autocomplete="off"></div>
+        <details class="ev-more"><summary>Bunker mode</summary>
+          <p class="hint">Keep withdrawals with your own cold wallet (Ledger, Phantom, Solflare). Only that wallet can withdraw, and only after this wallet unlocks it with a quantum-resistant signature, so breaking one key is not enough. Leave empty for a normal stake.</p>
+          <label class="f" for="st-cold">Cold wallet address</label><input type="text" id="st-cold" spellcheck="false" autocomplete="off">
+        </details>
+        <div class="row"><button class="btn btn-solid" id="st-go" type="button">Review stake</button></div>
+        <p class="ok" id="st-ok"></p><p class="err" id="st-err" role="alert"></p>
       </div>
       <div class="pane hidden" role="tabpanel" id="pane-vaults" aria-labelledby="tab-vaults">
         <h2 class="silk"><span>PCIE_3</span><b>multisig</b></h2>

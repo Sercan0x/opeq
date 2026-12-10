@@ -2,6 +2,7 @@ const METHODS = new Set([
   "getAccountInfo", "getBalance", "getMultipleAccounts", "getGenesisHash", "getLatestBlockhash", "getMinimumBalanceForRentExemption",
   "getRecentPrioritizationFees", "getSignatureStatuses", "getSlot", "getTokenAccountBalance", "getTokenAccountsByOwner",
   "sendTransaction", "simulateTransaction", "getSignaturesForAddress", "getTransaction",
+  "getVoteAccounts", "getEpochInfo", "getStakeMinimumDelegation",
 ]);
 const EVM_METHODS = new Set([
   "eth_chainId", "eth_blockNumber", "eth_getBalance", "eth_getCode", "eth_call", "eth_estimateGas", "eth_getTransactionCount",

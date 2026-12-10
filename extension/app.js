@@ -12,6 +12,7 @@ import { NET } from "./net.js";
 import * as evm from "./evm.js";
 import * as SV from "./solvaultui.js";
 import * as SQ from "./squadsui.js";
+import * as ST from "./stakeui.js";
 import * as BR from "./bridge.js";
 
 const PROGRAM = NET.program;
@@ -1465,10 +1466,14 @@ async function init() {
     };
     SV.init(svCtx);
     SQ.init(svCtx);
+    ST.init({ ...svCtx, guard: (fn) => guard("st-err", "st-ok", fn), ok: (t) => { $("st-ok").textContent = t; } });
+    $("tab-stake").addEventListener("click", () => guard("st-err", null, () => ST.refresh()));
     $("tab-vaults").addEventListener("click", () => guard("sv-err", null, async () => { await SV.refresh(); await SQ.refresh(); }));
   } else {
     if ($("tab-vaults")) $("tab-vaults").remove();
     if ($("pane-vaults")) $("pane-vaults").remove();
+    if ($("tab-stake")) $("tab-stake").remove();
+    if ($("pane-stake")) $("pane-stake").remove();
   }
   if (NET.bridge && $("pane-bridge") && evm.available()) {
     BR.initSol({
