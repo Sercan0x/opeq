@@ -292,6 +292,7 @@ function cameFromSite() {
   try {
     const inside = sessionStorage.getItem("opeq:inside") === "1";
     sessionStorage.removeItem("opeq:inside");
+    if (new URLSearchParams(location.search).has("home")) { history.replaceState(null, "", location.pathname + location.hash); return true; }
     return inside;
   } catch { return false; }
 }
