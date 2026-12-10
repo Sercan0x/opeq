@@ -74,25 +74,26 @@ export function view(addr, lamports, s, epoch, me) {
   };
 }
 
-export async function listMine(rpc, me, { batch = 16, max = 256 } = {}) {
+export async function listMine(rpc, me, { batch = 16, max = 512 } = {}) {
   const out = [];
-  for (let n = 0; n < max; n += batch) {
+  let top = -1, empty = 0;
+  for (let n = 0; n < max && empty < 2; n += batch) {
     const keys = Array.from({ length: batch }, (_, k) => addressFor(me, seedFor(n + k)));
     const res = await rpc.call("getMultipleAccounts", [keys.map(b58encode), { encoding: "base64", commitment: "confirmed" }]);
-    const vals = res && Array.isArray(res.value) ? res.value : [];
+    if (!res || !Array.isArray(res.value) || res.value.length !== batch) throw new Error("could not read the stake accounts; try again in a minute");
     let any = false;
-    vals.forEach((v, k) => {
+    res.value.forEach((v, k) => {
       if (!v) return;
       any = true;
+      top = Math.max(top, n + k);
       if (v.owner !== b58encode(STAKE)) return;
-      const data = Uint8Array.from(atob(v.data[0]), (c) => c.charCodeAt(0));
       let state;
-      try { state = parse(data); } catch { return; }
+      try { state = parse(Uint8Array.from(atob(v.data[0]), (c) => c.charCodeAt(0))); } catch { return; }
       out.push({ n: n + k, seed: seedFor(n + k), address: keys[k], lamports: BigInt(v.lamports), state });
     });
-    if (!any) return { list: out, next: out.length ? Math.max(...out.map((x) => x.n)) + 1 : 0 };
+    empty = any ? 0 : empty + 1;
   }
-  return { list: out, next: out.length ? Math.max(...out.map((x) => x.n)) + 1 : 0 };
+  return { list: out, next: top + 1 };
 }
 
 export async function validators(rpc, max = 40) {

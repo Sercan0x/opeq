@@ -4,6 +4,30 @@ const METHODS = new Set([
   "sendTransaction", "simulateTransaction", "getSignaturesForAddress", "getTransaction",
   "getVoteAccounts", "getEpochInfo", "getStakeMinimumDelegation",
 ]);
+async function voteAccounts(env, origin, id) {
+  const key = new Request("https://rpc.opeq.io/cache/vote-accounts");
+  let list = null;
+  const hit = await caches.default.match(key);
+  if (hit) list = await hit.json();
+  if (!list) {
+    for (const up of upstreams(env)) {
+      try {
+        const res = await fetch(up, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getVoteAccounts", params: [{ commitment: "confirmed", keepUnstakedDelinquents: false }] }) });
+        if (!res.ok) continue;
+        const j = await res.json();
+        const cur = j && j.result && Array.isArray(j.result.current) ? j.result.current : null;
+        if (!cur) continue;
+        list = cur.filter((v) => v && v.epochVoteAccount && typeof v.votePubkey === "string").sort((a, b) => b.activatedStake - a.activatedStake).slice(0, 150)
+          .map((v) => ({ votePubkey: v.votePubkey, nodePubkey: v.nodePubkey, commission: v.commission, activatedStake: v.activatedStake, epochVoteAccount: true }));
+        await caches.default.put(key, new Response(JSON.stringify(list), { headers: { "content-type": "application/json", "cache-control": "max-age=300" } }));
+        break;
+      } catch {}
+    }
+  }
+  if (!list) return fail(origin, 502, -32603, "upstream unavailable", id);
+  return new Response(JSON.stringify({ jsonrpc: "2.0", id, result: { current: list, delinquent: [] } }), { headers: { ...cors(origin), "content-type": "application/json" } });
+}
+
 const EVM_METHODS = new Set([
   "eth_chainId", "eth_blockNumber", "eth_getBalance", "eth_getCode", "eth_call", "eth_estimateGas", "eth_getTransactionCount",
   "eth_sendRawTransaction", "eth_getTransactionReceipt", "eth_getBlockByNumber", "eth_maxPriorityFeePerGas", "eth_gasPrice",
@@ -160,6 +184,7 @@ export default {
     if (body.method === "getMultipleAccounts" && !(Array.isArray(body.params?.[0]) && body.params[0].length <= 100)) return fail(origin, 400, -32602, "at most 100 accounts", id);
     const ip = request.headers.get("cf-connecting-ip") || "unknown";
     if (await limited(env, ip, body.method, evm ? evm[1] : null)) return fail(origin, 429, -32005, "too many requests, slow down", id);
+    if (!evm && body.method === "getVoteAccounts") return voteAccounts(env, origin, id);
     const out = JSON.stringify({ jsonrpc: "2.0", id, method: body.method, params: body.params || [] });
     let last = null;
     for (const up of evm ? evmUpstreams(env, evm[1]) : upstreams(env)) {

@@ -507,10 +507,6 @@
         <label class="f" for="st-amt">Amount in SOL</label><input type="text" id="st-amt" inputmode="decimal" placeholder="1" autocomplete="off">
         <label class="f" for="st-val">Validator</label><select id="st-val"><option value="">Loading validators...</option></select>
         <div class="hidden" id="st-vote-box"><label class="f" for="st-vote-in">Validator vote account</label><input type="text" id="st-vote-in" spellcheck="false" autocomplete="off"></div>
-        <details class="ev-more"><summary>Bunker mode</summary>
-          <p class="hint">Keep withdrawals with your own cold wallet (Ledger, Phantom, Solflare). Only that wallet can withdraw, and only after this wallet unlocks it with a quantum-resistant signature, so breaking one key is not enough. Leave empty for a normal stake.</p>
-          <label class="f" for="st-cold">Cold wallet address</label><input type="text" id="st-cold" spellcheck="false" autocomplete="off">
-        </details>
         <div class="row"><button class="btn btn-solid" id="st-go" type="button">Review stake</button></div>
         <p class="ok" id="st-ok"></p><p class="err" id="st-err" role="alert"></p>
       </div>

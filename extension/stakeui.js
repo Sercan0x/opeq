@@ -44,14 +44,12 @@ function card(a, epoch) {
   const box = el("div", "ms-prop");
   box.append(el("p", "mono", `${sol(a.lamports)} SOL`));
   box.append(el("p", "hint", `${PHASE[v.phase] || v.phase}${v.validator ? `, validator ${short(v.validator)}` : ""}`));
-  if (v.bunker) box.append(el("p", "hint", `Bunker mode: withdrawals go to ${short(v.withdrawer)} and need this wallet to unlock them first.`));
+  if (!v.mine.staker || !v.mine.withdrawer) box.append(el("p", "hint", "This wallet does not control this stake account fully; it was changed outside OPEQ."));
   const row = el("div", "row");
   const btn = (label, fn, cls = "btn btn-line btn-sm") => { const b = el("button", cls, label); b.type = "button"; b.addEventListener("click", () => x.guard(() => fn(a, v))); row.append(b); };
   if (v.mine.staker && (v.phase === "active" || v.phase === "activating")) btn("Unstake", unstake);
   if (v.mine.staker && v.kind === "initialized") btn("Stake it", delegateExisting);
   if (v.phase === "inactive" && v.mine.withdrawer && !v.locked) btn("Withdraw to wallet", withdraw, "btn btn-solid btn-sm");
-  if (v.phase === "inactive" && v.bunker) btn("Unlock for withdrawal", unlock, "btn btn-solid btn-sm");
-  if (v.phase === "inactive" && !v.locked && !v.mine.withdrawer) box.append(el("p", "hint", `Unlocked. Withdraw it with the wallet of ${short(v.withdrawer)}.`));
   const link = el("a", "btn btn-quiet btn-sm", "View"); link.href = `https://explorer.solana.com/address/${v.address}${x.NET.explorerQuery || ""}`; link.target = "_blank"; link.rel = "noopener noreferrer"; row.append(link);
   box.append(row);
   return box;
@@ -81,40 +79,37 @@ async function voteFromForm() {
 
 async function stakeFlow() {
   const amount = x.parseSol(x.$("st-amt").value);
-  const coldText = x.$("st-cold").value.trim();
-  let cold = null;
-  if (coldText) {
-    cold = pubkey(coldText);
-    if (!isOnCurve(cold)) throw new Error("the cold wallet address must be a normal wallet address that can sign (a Ledger, Phantom or Solflare account), not a program or vault address");
-    if (eq(cold, me())) throw new Error("for bunker mode, put your other (cold) wallet's address here, not this wallet's");
-  }
   const rpc = x.rpc();
   const [rent, minRes] = await Promise.all([rpc.call("getMinimumBalanceForRentExemption", [K.SPACE]), rpc.call("getStakeMinimumDelegation", [{ commitment: "confirmed" }])]);
-  const min = BigInt((minRes && minRes.value) || 0) ;
+  if (!minRes || !Number.isSafeInteger(minRes.value) || minRes.value <= 0) throw new Error("could not read Solana's minimum stake; try again in a minute");
+  const min = BigInt(minRes.value);
   if (amount < min) throw new Error(`Solana needs at least ${sol(min)} SOL in a stake`);
   const vote = await voteFromForm();
   const c = cache || (await load());
-  const n = c.next;
-  const seed = K.seedFor(n);
-  const addr = K.addressFor(me(), seed);
-  if (await rpc.account(addr)) throw new Error("a stake account already sits at the next address; refresh and try again");
+  let n = c.next, seed, addr;
+  for (let tries = 0; ; tries++) {
+    if (tries >= 32) throw new Error("the next stake addresses are all in use; press Refresh and try again");
+    seed = K.seedFor(n);
+    addr = K.addressFor(me(), seed);
+    if (!(await rpc.account(addr))) break;
+    n++;
+  }
   const total = amount + BigInt(rent);
   const bal = BigInt(await rpc.balance(me()));
   if (bal < total) throw new Error(`this needs ${sol(total)} SOL (the stake plus a ${sol(rent)} SOL deposit that comes back when you withdraw); the wallet has ${sol(bal)}`);
-  const auth = cold ? { staker: me(), withdrawer: cold, custodian: me(), lockEpoch: K.BUNKER_EPOCH } : { staker: me(), withdrawer: me() };
+  const auth = { staker: me(), withdrawer: me() };
   const first = [K.createIx(me(), addr, seed, total), K.initializeIx(addr, auth)];
   const plan = await x.planTopup(first, [], total);
   const rows = [["Stake", `${sol(amount)} SOL`], ["Validator", b58encode(vote), true], ["Deposit", `${sol(rent)} SOL, returned when you withdraw`], ["Stake account", b58encode(addr), true]];
-  if (cold) rows.push(["Withdrawals go to", b58encode(cold), true]);
   rows.push(["Network fee", `${await x.fee(CU)} for each of 2 transactions`]);
-  const notes = cold
-    ? [{ text: "Bunker mode. Only your cold wallet can withdraw this SOL, and only after this wallet unlocks it with a quantum-resistant signature. Someone who breaks the cold wallet's key alone cannot take it." }, { text: "To get the SOL back: Unstake here, wait for the epoch to end, press Unlock for withdrawal, then withdraw with the cold wallet (Solana CLI or a wallet that shows stake accounts by withdraw authority).", warn: true }]
-    : [{ text: "The stake account is controlled by this wallet's quantum-resistant signature. No Ed25519 key can unstake or withdraw it." }, { text: "Unstaking takes until the end of the current epoch (about 2 to 3 days). Rewards come from the network through the validator, minus its fee." }];
+  const notes = [{ text: "The stake account is controlled by this wallet's quantum-resistant signature. No Ed25519 key can unstake or withdraw it." }, { text: "Unstaking takes until the end of the current epoch (about 2 to 3 days). Rewards come from the network through the validator, minus its fee." }];
   if (plan.note) notes.push({ text: plan.note.trim() });
-  if (!(await x.ask({ ...x.tag(), title: cold ? "Stake SOL in bunker mode" : "Stake SOL", rows, notes }, "Stake"))) return;
+  if (!(await x.ask({ ...x.tag(), title: "Stake SOL", rows, notes }, "Stake"))) return;
   const s1 = await x.run("creating the stake account, grinding the signature", first, plan, { cu: CU, spend: total });
   x.log(`stake account created: ${b58encode(addr)}: ${s1}`, "ok");
-  const s2 = await x.run("delegating to the validator, grinding the signature", [K.delegateIx(addr, vote, me())], await x.planTopup([], [], 0n), { cu: CU });
+  let s2;
+  try { s2 = await x.run("delegating to the validator, grinding the signature", [K.delegateIx(addr, vote, me())], await x.planTopup([], [], 0n), { cu: CU }); }
+  catch (e) { await refresh().catch(() => {}); throw new Error(`the stake account was created but not staked yet (${e.message}); press Stake it on it to finish`); }
   x.log(`staked ${sol(amount)} SOL with ${b58encode(vote)}: ${s2}`, "ok");
   x.ok(`Staked ${sol(amount)} SOL. It starts earning from the next epoch.`);
   x.$("st-amt").value = "";
@@ -137,19 +132,14 @@ async function unstake(a) {
   await refresh();
 }
 
-async function withdraw(a) {
+async function withdraw(a0) {
+  const fresh = await x.rpc().account(a0.address);
+  if (!fresh || b58encode(fresh.owner) !== b58encode(K.STAKE)) throw new Error("this stake account is gone; press Refresh");
+  const a = { ...a0, lamports: BigInt(fresh.lamports) };
   if (!(await x.ask({ ...x.tag(), title: `Withdraw ${sol(a.lamports)} SOL`, rows: [["From stake account", b58encode(a.address), true], ["To", "this wallet"]], notes: [{ text: "Everything in the stake account, including the deposit, comes back and the stake account closes." }] }, "Withdraw"))) return;
   const sig = await x.run("withdrawing, grinding the signature", [K.withdrawIx(a.address, me(), me(), a.lamports)], await x.planTopup([], [], 0n), { cu: CU });
   x.log(`withdrew ${sol(a.lamports)} SOL from stake ${b58encode(a.address)}: ${sig}`, "ok");
   x.ok(`Withdrew ${sol(a.lamports)} SOL.`);
-  await refresh();
-}
-
-async function unlock(a, v) {
-  if (!(await x.ask({ ...x.tag(), title: "Unlock for withdrawal", rows: [["Stake account", b58encode(a.address), true], ["Then withdraw with", v.withdrawer, true]], notes: [{ text: "This removes the bunker lock, so the cold wallet alone can withdraw. Withdraw with it right after; until then its key alone is enough to move this SOL.", warn: true }] }, "Unlock"))) return;
-  const sig = await x.run("unlocking, grinding the signature", [K.liftLockupIx(a.address, me())], await x.planTopup([], [], 0n), { cu: CU });
-  x.log(`bunker lock lifted on ${b58encode(a.address)}: ${sig}`, "ok");
-  x.ok("Unlocked. Withdraw now with the cold wallet.");
   await refresh();
 }
 
