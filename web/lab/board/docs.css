@@ -1,5 +1,6 @@
 html { scroll-padding-top: 72px; }
 .docs { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 48px; max-width: 1180px; margin: 0 auto; padding: 0 clamp(16px, 3vw, 32px); }
+.docs.solo { grid-template-columns: minmax(0, 1fr); max-width: 860px; }
 .toc { position: sticky; top: 56px; align-self: start; max-height: calc(100vh - 56px); overflow-y: auto; padding: 32px 0 40px; }
 .toc-h { margin: 18px 0 6px; font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 .toc-h:first-child { margin-top: 0; }
