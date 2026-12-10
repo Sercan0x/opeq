@@ -38,6 +38,7 @@
   <ul>
     <li><a href="#evm">EVM networks</a></li>
     <li><a href="#bridge">Bridge</a></li>
+    <li><a href="#stake">Stake SOL</a></li>
     <li><a href="#bitcoin">Bitcoin</a></li>
     <li><a href="#vault">Bitcoin quantum vault</a></li>
   </ul>
@@ -143,6 +144,14 @@
     <li>Wait a few seconds. The wallet follows the bridge until it says <b>Bridge done</b>.<figure class="shot"><img src="../../assets/guide-bridge-done.png" alt="Bridge done: the funds arrived on Base" loading="lazy"></figure></li>
   </ol>
   <p class="quiet">The bridge is run by Relay. Your deposit is signed with a quantum-resistant key; Relay's delivery on the other network is not, so you rely on Relay until it arrives. OPEQ takes no fee.</p>
+
+  <h2 id="stake">Stake SOL</h2>
+  <p>Open the menu and choose <b>Stake</b> (in the full window it is a tab).</p>
+  <ol class="steps">
+    <li><b>Choose.</b> Enter the amount (at least 1 SOL) and pick a validator from the list, or paste another validator's vote account.</li>
+    <li><b>Stake.</b> Press <b>Review stake</b>, read the window and press <b>Stake</b>. Two transactions follow: one creates the stake account, one delegates it. It starts earning from the next epoch.</li>
+    <li><b>Unstake.</b> Press <b>Unstake</b> on the stake. After the current epoch ends, about 2 to 3 days, press <b>Withdraw to wallet</b>.</li>
+  </ol>
 
   <h2 id="bitcoin">Bitcoin</h2>
   <p>Pick <b>Bitcoin</b> in the network menu. The same 24 words open it; there is nothing to activate.</p>

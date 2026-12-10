@@ -37,6 +37,7 @@
     <li><a href="#multisig">Multisig</a></li>
     <li><a href="#bridge">Bridge</a></li>
     <li><a href="#evm-swap">EVM swap</a></li>
+    <li><a href="#stake">SOL staking</a></li>
     <li><a href="#vault">Bitcoin quantum vault</a></li>
     <li><a href="#lock">OPEQ lock for Safe and Squads</a></li>
     <li><a href="#agents">Agent wallets</a></li>
@@ -153,6 +154,14 @@
     <div><dt>Find my vaults</dt><dd>A vault set up on another device is found from your words alone, solved again and taken out to a fresh address.</dd></div>
     <div><dt>Backups</dt><dd>Save backup writes a vault and its sealed withdrawals to a file, encrypted under your words and signed by them. Load a backup on another computer, browser or USB stick brings the vault back with nothing to solve again. The file stays on your device; OPEQ never receives it.</dd></div>
     <div><dt>Fees</dt><dd>Each part's withdrawal fee is fixed when you set it up. If it is too low later, add a child transaction from the part's destination address.</dd></div>
+  </dl>
+
+  <h2 id="stake">SOL staking</h2>
+  <p>Stake SOL with a validator from the Stake tab (in the popup, open the menu). The wallet creates a stake account and delegates it in two quantum-resistant transactions. Both the stake right and the withdraw right of that account belong to your OPEQ account, so no Ed25519 key can unstake or withdraw it.</p>
+  <dl class="list">
+    <div><dt>Minimum</dt><dd>Solana requires at least 1 SOL in a stake, plus a deposit of about 0.0023 SOL that comes back when you withdraw.</dd></div>
+    <div><dt>Rewards</dt><dd>Paid by the network through the validator, minus its fee. The list shows validators with a fee of 10% or less; you can paste any other vote account.</dd></div>
+    <div><dt>Unstake</dt><dd>The stake stops earning and can be withdrawn after the current epoch ends, in about 2 to 3 days. Withdraw returns everything, deposit included, and closes the stake account.</dd></div>
   </dl>
 
   <h2 id="lock">OPEQ lock for Safe and Squads</h2>
@@ -447,7 +456,7 @@ execute(id, calls)        setOwners / setThreshold
 
   <h2 id="roadmap">Roadmap</h2>
   <div class="road">
-      <div><h4 class="mono">done</h4><ul><li>On-chain program</li><li>Any-program CPI, tokens, Jupiter swaps</li><li>Rekey, quantum-safe upgrades</li><li>24 recovery words</li><li>Repeated internal security reviews</li><li>Chrome extension</li><li>USB edition for Windows</li><li>EVM: Ethereum, Base, Arbitrum, Robinhood Chain, Elysium</li><li>Multisig on Solana and EVM</li><li>Bridge between Solana and EVM</li><li>Swaps on EVM through Uniswap</li><li>SDK on npm: @opeqlabs/sdk</li><li>Bitcoin: one-time addresses, ownership seals, quantum tripwire</li><li>Bitcoin quantum vault, Find my vaults, vault backups</li><li>OPEQ lock for Safe and Squads</li><li>Agent wallets with x402</li><li>OPEQ Scan</li><li>OPEQ Quantum Explorer</li><li>DOKO trading agents</li></ul></div>
+      <div><h4 class="mono">done</h4><ul><li>On-chain program</li><li>Any-program CPI, tokens, Jupiter swaps</li><li>Rekey, quantum-safe upgrades</li><li>24 recovery words</li><li>Repeated internal security reviews</li><li>Chrome extension</li><li>USB edition for Windows</li><li>EVM: Ethereum, Base, Arbitrum, Robinhood Chain, Elysium</li><li>Multisig on Solana and EVM</li><li>Bridge between Solana and EVM</li><li>Swaps on EVM through Uniswap</li><li>SDK on npm: @opeqlabs/sdk</li><li>Bitcoin: one-time addresses, ownership seals, quantum tripwire</li><li>Bitcoin quantum vault, Find my vaults, vault backups</li><li>OPEQ lock for Safe and Squads</li><li>Quantum-resistant SOL staking</li><li>Agent wallets with x402</li><li>OPEQ Scan</li><li>OPEQ Quantum Explorer</li><li>DOKO trading agents</li></ul></div>
       <div><h4 class="mono">next</h4><ul><li>More bridge routes</li><li>Android app</li><li>External audits</li><li>Upgrade governance: timelock or an immutable program</li></ul></div>
       <div><h4 class="mono">later</h4><ul><li>SDK: multisig support</li><li>Falcon signatures once SIMD-0416 lands</li></ul></div>
     </div>
