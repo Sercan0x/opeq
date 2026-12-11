@@ -17,7 +17,7 @@ import { BitcoinWallet } from "./bitcoin.js";
 
 installLocks();
 
-export const VERSION = "0.4.0";
+export const VERSION = "0.4.1";
 
 export const NETWORKS = Object.freeze({
   mainnet: Object.freeze({ program: "HL598vrersxS5AUUV6NyzHgpSyK31xAmqMsqUhxzeKm8", genesis: "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d" }),
@@ -29,6 +29,7 @@ export const EVM_CHAINS = Object.freeze({
   8453: Object.freeze({ chainId: 8453, name: "Base", symbol: "ETH", explorer: "https://basescan.org" }),
   42161: Object.freeze({ chainId: 42161, name: "Arbitrum", symbol: "ETH", explorer: "https://arbiscan.io" }),
   4663: Object.freeze({ chainId: 4663, name: "Robinhood Chain", symbol: "ETH", explorer: "https://robinhoodchain.blockscout.com" }),
+  57073: Object.freeze({ chainId: 57073, name: "Ink", symbol: "ETH", explorer: "https://explorer.inkonchain.com" }),
   99901: Object.freeze({ chainId: 99901, name: "Elysium", symbol: "HYPE", explorer: "https://elysium.kinetiq.xyz" }),
   84532: Object.freeze({ chainId: 84532, name: "Base Sepolia", symbol: "ETH", explorer: "https://sepolia.basescan.org" }),
   31337: Object.freeze({ chainId: 31337, name: "Local", symbol: "ETH", explorer: "" }),

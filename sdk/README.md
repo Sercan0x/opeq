@@ -1,6 +1,6 @@
 # @opeqlabs/sdk
 
-Quantum-resistant accounts for Solana, Ethereum, Base, Arbitrum, Robinhood Chain and Elysium, x402 payments for AI agents under a spending limit the token contract enforces, and Bitcoin with hidden keys, private sending, a quantum tripwire, ownership seals and the quantum vault, which locks bitcoin behind hash puzzles instead of a key.
+Quantum-resistant accounts for Solana, Ethereum, Base, Arbitrum, Robinhood Chain, Ink and Elysium, x402 payments for AI agents under a spending limit the token contract enforces, and Bitcoin with hidden keys, private sending, a quantum tripwire, ownership seals and the quantum vault, which locks bitcoin behind hash puzzles instead of a key.
 
 An OPEQ account is controlled by hash-based one-time keys (WOTS+ in a Merkle tree of 1024 keys) instead of an elliptic-curve key. A quantum computer that breaks Ed25519 or secp256k1 does not break it. This SDK lets you create those accounts, sign with them and verify their signatures from your own code.
 
@@ -75,7 +75,7 @@ await base.execute([{ to: token, value: 0n, data: "0xa9059cbb..." }]);
 acct.close();
 ```
 
-- Chains: 1 (Ethereum), 8453 (Base), 42161 (Arbitrum), 4663 (Robinhood Chain), 99901 (Elysium, gas in HYPE).
+- Chains: 1 (Ethereum), 8453 (Base), 42161 (Arbitrum), 4663 (Robinhood Chain), 57073 (Ink), 99901 (Elysium, gas in HYPE).
 - `checkUrl` must be a second, independent RPC. Before signing, the SDK checks the account state on both and refuses if they disagree.
 - The same words give the same account address on every chain.
 - The fee key (`feeAddress`) pays gas. It is an ordinary secp256k1 key, so keep only gas money on it.

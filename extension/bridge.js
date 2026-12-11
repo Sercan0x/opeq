@@ -8,7 +8,7 @@ const CU_BRIDGE = 400000;
 const SOL_KEEP = 2000000n;
 const ERC20_DEPOSIT_GAS = 150000n;
 const POLL_MS = 4000, POLL_MAX = 75, CLEAR_MS = 20000;
-const NAME = { 1: "Ethereum", 8453: "Base", 42161: "Arbitrum", 4663: "Robinhood Chain", 99901: "Elysium", [R.SOLANA_ID]: "Solana" };
+const NAME = { 1: "Ethereum", 8453: "Base", 42161: "Arbitrum", 4663: "Robinhood Chain", 57073: "Ink", 99901: "Elysium", [R.SOLANA_ID]: "Solana" };
 
 
 const solCard = { gen: 0 }, evmCard = { gen: 0 };

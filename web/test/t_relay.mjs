@@ -10,7 +10,8 @@ const SOL_USER = "5Tdzw7ytncu1LgF9cTdbc6oqzEJ9EVQgnGy8JWrfrsn4";
 const user = (id) => (R.isSolana(id) ? SOL_USER : EVM_USER);
 const now = () => Math.floor(Date.now() / 1000);
 
-ok(R.destinations(R.SOLANA_ID).join() === "1,4663,8453,42161,99901", "Solana bridges to all five EVM networks");
+ok(R.destinations(R.SOLANA_ID).join() === "1,4663,8453,42161,57073,99901", "Solana bridges to all six EVM networks");
+ok(R.kinds(57073, 8453).join() === "native,usdc" && R.kinds(R.SOLANA_ID, 57073).join() === "native,usdc" && R.kinds(57073, 99901).join() === "native,usdc", "Ink moves ETH and USDC both ways");
 ok(R.kinds(4663, 8453).join() === "native", "Robinhood bridges ETH only");
 ok(R.kinds(8453, R.SOLANA_ID).join() === "native,usdc", "Base to Solana offers ETH/SOL and USDC");
 ok(R.kinds(8453, 8453).length === 0, "no bridge to the same network");
@@ -30,6 +31,10 @@ const ROUTES = [
   [8453, 99901, "native", 1000000000000000n],
   [R.SOLANA_ID, 99901, "native", 10000000n],
   [99901, 8453, "usdc", 5000000n],
+  [8453, 57073, "native", 1000000000000000n],
+  [57073, 42161, "native", 1000000000000000n],
+  [57073, R.SOLANA_ID, "usdc", 5000000n],
+  [R.SOLANA_ID, 57073, "native", 10000000n],
 ];
 const live = [];
 for (const [from, to, kind, amount] of ROUTES) {

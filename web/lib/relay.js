@@ -24,7 +24,7 @@ const SEL = {
   approve: sel("approve(address,uint256)"),
 };
 
-export const NAMES = { 1: "ethereum", 8453: "base", 42161: "arbitrum", 4663: "robinhood", 99901: "elysium", [SOLANA_ID]: "solana" };
+export const NAMES = { 1: "ethereum", 8453: "base", 42161: "arbitrum", 4663: "robinhood", 57073: "ink", 99901: "elysium", [SOLANA_ID]: "solana" };
 const ZERO = "0x0000000000000000000000000000000000000000";
 export const ASSETS = {
   [SOLANA_ID]: {
@@ -35,11 +35,12 @@ export const ASSETS = {
   8453: { native: { symbol: "ETH", decimals: 18, address: ZERO }, usdc: { symbol: "USDC", decimals: 6, address: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913" } },
   42161: { native: { symbol: "ETH", decimals: 18, address: ZERO }, usdc: { symbol: "USDC", decimals: 6, address: "0xaf88d065e77c8cc2239327c5edb3a432268e5831" } },
   4663: { native: { symbol: "ETH", decimals: 18, address: ZERO } },
+  57073: { native: { symbol: "ETH", decimals: 18, address: ZERO }, usdc: { symbol: "USDC", decimals: 6, address: "0x2d270e6886d130d724215a266106e6832161eaed" } },
   99901: { native: { symbol: "HYPE", decimals: 18, address: ZERO, inOnly: true }, usdc: { symbol: "USDC", decimals: 6, address: "0xb47c4c8f73f009cc0c0d3f92b388d13e293f0b65" } },
 };
 
 export const isSolana = (id) => id === SOLANA_ID;
-const ETH_CHAINS = new Set([1, 8453, 42161, 4663]);
+const ETH_CHAINS = new Set([1, 8453, 42161, 4663, 57073]);
 export const SAME_ASSET_LOSS_BPS = 1000n;
 
 export const DEST_REFUND = { 99901: "0xb47c4c8f73f009cc0c0d3f92b388d13e293f0b65" };
