@@ -849,7 +849,7 @@ async function paintCheck(from, to, amount, fromDec, out, toDec, toProg) {
   if (!PRICE_BASE) { box.classList.add("hidden"); return; }
   box.className = "tcheck"; box.textContent = ""; box.append(el("h4", "", to === SOL_MINT ? "Checking the price…" : `Checking ${symOf(to)}…`));
   let gap = null, c = null;
-  const [g, ck] = await Promise.allSettled([marketGap(from, to, amount, fromDec, out, toDec), to === SOL_MINT ? Promise.resolve(null) : checkToken(to)]);
+  const [g, ck] = await Promise.allSettled([out === null ? Promise.resolve(null) : marketGap(from, to, amount, fromDec, out, toDec), to === SOL_MINT ? Promise.resolve(null) : checkToken(to)]);
   if (seq !== checkSeq) return;
   if (g.status === "fulfilled") gap = g.value;
   if (ck.status === "fulfilled") c = ck.value;
@@ -900,7 +900,19 @@ function scheduleJup() {
       paintCheck(from, to, amount, fi.decimals, BigInt(q.outAmount), ti.decimals, ti.prog).catch(() => {});
       quoteView(T.formatAmount(BigInt(q.outAmount), ti.decimals), `At least ${T.formatAmount(J.minOut(q), ti.decimals)} ${symOf(to)}`,
         via ? `${symOf(from)} to SOL to ${symOf(to)}` : J.labels(q).join(", "));
-    } catch (e) { if (seq === jupSeq) { quoteView("0", String(e.message || e).slice(0, 110), "Jupiter"); checkSeq++; if ($("j-check")) $("j-check").classList.add("hidden"); } }
+    } catch (e) {
+      if (seq === jupSeq) {
+        quoteView("0", String(e.message || e).slice(0, 110), "Jupiter");
+        checkSeq++;
+        if ($("j-check")) $("j-check").classList.add("hidden");
+        let to = null;
+        try { to = swapInputs().to; } catch {}
+        if (to && to !== SOL_MINT) {
+          const ti = await mintInfo(to).catch(() => null);
+          if (seq === jupSeq) paintCheck($("j-from").value, to, 0n, 9, null, ti ? ti.decimals : 0, ti ? ti.prog : null).catch(() => {});
+        }
+      }
+    }
     finally { if (seq === jupSeq) $("j-out").classList.remove("wait"); }
   }, 600);
 }
