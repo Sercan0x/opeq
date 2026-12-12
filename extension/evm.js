@@ -45,7 +45,7 @@ const evmOn = () => picked !== "sol" && picked !== "btc";
 const btcOn = () => picked === "btc";
 const CHOICES = () => [{ v: "sol", name: "Solana", tag: NET.mainnet ? "" : "devnet", sol: true }, ...($("btc-view") ? [{ v: "btc", name: "Bitcoin", tag: NET.mainnet ? "" : "signet", color: "#f7931a" }] : []), ...NETS.map((n) => ({ v: String(n.chainId), name: n.name.replace(/ Sepolia$/, "").replace(/ Chain$/, ""), tag: /sepolia|test/i.test(n.name) ? "testnet" : "", color: COLORS[n.chainId] || "#8a96a8" }))];
 
-const LOGOS = { btc: "btc", 1: "eth", 11155111: "eth", 8453: "base", 84532: "base", 42161: "arb", 421614: "arb", 4663: "hood" };
+const LOGOS = { btc: "btc", 1: "eth", 11155111: "eth", 8453: "base", 84532: "base", 42161: "arb", 421614: "arb", 4663: "hood", 57073: "ink", 56: "bnb", 99901: "elysium" };
 
 function icon(el, c) {
   const logo = c.sol ? "sol" : LOGOS[c.v];
