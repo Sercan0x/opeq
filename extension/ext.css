@@ -244,3 +244,20 @@ body[data-mode="popup"] #e-dock .card { padding: 4px 14px 14px; }
 .qv-open small { display: block; margin-top: 2px; font-size: 12px; line-height: 1.4; color: var(--muted); }
 .qv-open::after { content: ""; flex: 0 0 auto; width: 7px; height: 7px; border-right: 1.5px solid var(--ice); border-bottom: 1.5px solid var(--ice); transform: rotate(-45deg); }
 .qv-tools { gap: 8px; margin: 2px 0 4px; flex-wrap: wrap; }
+.usdline { margin: 2px 0 0; font-size: 13px; color: var(--text-2); }
+.usdline a { margin-left: 6px; font-size: 11px; color: var(--muted); }
+.tok .amt small { display: block; margin-top: 2px; font-size: 11px; color: var(--muted); text-align: right; }
+.toks .px-credit { margin: 8px 2px 0; font-size: 11px; color: var(--muted); }
+.toks .px-credit a, .jx-note a, .tcheck a { color: var(--muted); text-decoration: underline; }
+.tcheck { margin: 12px 0 4px; padding: 12px 14px; border-radius: 12px; border: 1px solid #22314a; background: #0b121b; font-size: 12.5px; line-height: 1.45; }
+.tcheck.danger { border-color: rgba(255, 122, 110, 0.55); }
+.tcheck.caution { border-color: rgba(255, 201, 74, 0.45); }
+.tcheck.ok { border-color: rgba(58, 208, 255, 0.35); }
+.tcheck h4 { margin: 0 0 8px; font: 600 13px var(--sans); color: #fff; }
+.tcheck ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.tcheck li { position: relative; padding-left: 16px; color: var(--text-2); }
+.tcheck li::before { content: ""; position: absolute; left: 2px; top: 0.5em; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+.tcheck li.ok::before { background: var(--ice); }
+.tcheck li.caution::before { background: var(--gold); }
+.tcheck li.danger::before { background: #ff7a6e; }
+.tcheck .tc-foot { margin: 8px 0 0; font-size: 11px; color: var(--muted); }

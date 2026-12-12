@@ -161,10 +161,207 @@ async function limited(env, ip, method, evm) {
   return false;
 }
 
+const CG_PRO = "https://pro-api.coingecko.com/api/v3";
+const CG_DEMO = "https://api.coingecko.com/api/v3";
+const JUP_PRICE = "https://lite-api.jup.ag/price/v3?ids=";
+const B58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+const COINS = new Set(["solana", "bitcoin", "ethereum", "binancecoin", "hyperliquid", "usd-coin", "tether"]);
+const TRUSTED = new Set(["So11111111111111111111111111111111111111112", "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB"]);
+const AGREE = 0.2;
+const MIN_LIQUIDITY = 1000;
+const own = (o, k) => !!o && typeof o === "object" && Object.prototype.hasOwnProperty.call(o, k);
+const num = (v) => { const n = typeof v === "number" ? v : typeof v === "string" ? Number(v) : NaN; return Number.isFinite(n) ? n : null; };
+const priceOf = (v) => { const n = num(v); return n !== null && n > 0 ? n : null; };
+const yesNo = (v) => (v === "yes" || v === true ? "yes" : v === "no" || v === false ? "no" : "unknown");
+
+function cgKey(env) {
+  const raw = String(env.COINGECKO_KEY || "");
+  return raw.startsWith("demo:") ? { base: CG_DEMO, header: "x-cg-demo-api-key", key: raw.slice(5) } : { base: CG_PRO, header: "x-cg-pro-api-key", key: raw };
+}
+
+async function capped(res) {
+  const text = await res.text();
+  if (text.length > 262144) throw new Error("answer too large");
+  return JSON.parse(text);
+}
+
+async function cgGet(env, path) {
+  const k = cgKey(env);
+  if (!k.key) throw new Error("no coingecko key");
+  if (env.CG_LIMIT && !(await env.CG_LIMIT.limit({ key: "cg" })).success) throw new Error("coingecko budget used up for this minute");
+  const res = await fetch(k.base + path, { headers: { [k.header]: k.key, accept: "application/json" } });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`coingecko ${res.status}`);
+  return capped(res);
+}
+
+async function jupGet(mints) {
+  const res = await fetch(JUP_PRICE + mints.join(","));
+  if (!res.ok) throw new Error(`jupiter ${res.status}`);
+  const j = await capped(res);
+  const out = {};
+  for (const m of mints) if (own(j, m) && j[m]) out[m] = { price: priceOf(j[m].usdPrice), liquidity: num(j[m].liquidity), createdAt: typeof j[m].createdAt === "string" ? j[m].createdAt : null };
+  return out;
+}
+
+async function cached(kind, keys, ttl, load) {
+  const out = Object.create(null), missing = [];
+  await Promise.all(keys.map(async (k) => {
+    const hit = await caches.default.match(new Request(`https://rpc.opeq.io/cache/px/${kind}/${k}`));
+    if (hit) { const j = await hit.json().catch(() => null); if (own(j, "p")) { out[k] = j.p; return; } }
+    missing.push(k);
+  }));
+  if (missing.length) {
+    const got = await load(missing);
+    await Promise.all(missing.map(async (k) => {
+      out[k] = own(got, k) ? got[k] : null;
+      if (!own(got, k)) return;
+      const life = got[k] === null ? ttl * 2 : got[k] && got[k].by === "jupiter" ? 15 : ttl;
+      await caches.default.put(new Request(`https://rpc.opeq.io/cache/px/${kind}/${k}`), new Response(JSON.stringify({ p: got[k] }), { headers: { "content-type": "application/json", "cache-control": `max-age=${life}` } }));
+    }));
+  }
+  return out;
+}
+
+async function readJson(request, origin, max) {
+  if (!/^application\/json\b/i.test(request.headers.get("content-type") || "")) return { err: fail(origin, 415, -32600, "use content-type application/json") };
+  if (Number(request.headers.get("content-length") || 0) > max) return { err: fail(origin, 413, -32600, "request too large") };
+  const text = await readCapped(request, max);
+  if (text === null) return { err: fail(origin, 413, -32600, "request too large") };
+  try { const body = JSON.parse(text); if (!body || Array.isArray(body) || typeof body !== "object") throw new Error(); return { body }; }
+  catch { return { err: fail(origin, 400, -32700, "invalid json") }; }
+}
+
+async function ipLimited(env, request, prefix, max) {
+  const ip = request.headers.get("cf-connecting-ip") || "unknown";
+  const bucket = ip.includes(":") ? ip6(ip.toLowerCase()) : ip;
+  if (localLimited(`${prefix}:${bucket}`, max)) return true;
+  if (ip.includes(":") && localLimited(`${prefix}32:${ip6(ip.toLowerCase(), 2)}`, max * 4)) return true;
+  return !!env.LIMIT && !(await env.LIMIT.limit({ key: `${prefix}:${bucket}` })).success;
+}
+
+function gate(origin, request) {
+  if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(origin) });
+  if (request.method !== "POST") return fail(origin, 405, -32600, "use POST");
+  if (!allowedOrigin(origin)) return fail(null, 403, -32600, "origin not allowed");
+  return null;
+}
+
+async function solPrices(env, mints) {
+  return cached("sol", mints, 60, async (miss) => {
+    const out = {};
+    let jup;
+    try { jup = await jupGet(miss); } catch { return out; }
+    const listed = miss.filter((m) => jup[m] && jup[m].price && typeof jup[m].liquidity === "number" && jup[m].liquidity >= MIN_LIQUIDITY);
+    let cg = null;
+    if (listed.length) {
+      try {
+        const j = await cgGet(env, `/onchain/simple/networks/solana/token_price/${listed.join(",")}`);
+        const tp = j && j.data && j.data.attributes && j.data.attributes.token_prices;
+        if (tp && typeof tp === "object") cg = tp;
+      } catch {}
+    }
+    for (const m of miss) {
+      if (!listed.includes(m)) { out[m] = null; continue; }
+      const jp = jup[m].price, cp = cg ? priceOf(own(cg, m) ? cg[m] : null) : null;
+      const liq = jup[m].liquidity;
+      if (!cg) out[m] = { usd: jp, by: "jupiter", liq };
+      else if (cp && Math.abs(cp - jp) / jp <= AGREE) out[m] = { usd: cp, by: "coingecko", liq };
+      else out[m] = null;
+    }
+    return out;
+  });
+}
+
+async function prices(request, env, origin) {
+  const g = gate(origin, request);
+  if (g) return g;
+  const { body, err } = await readJson(request, origin, 4096);
+  if (err) return err;
+  if (Object.keys(body).some((k) => k !== "sol" && k !== "coins")) return fail(origin, 400, -32600, "price request not allowed");
+  const sol = body.sol === undefined ? [] : body.sol, coins = body.coins === undefined ? [] : body.coins;
+  if (!Array.isArray(sol) || !Array.isArray(coins) || sol.length > 30 || coins.length > COINS.size || sol.some((m) => typeof m !== "string" || !B58.test(m)) || coins.some((c) => typeof c !== "string" || !COINS.has(c))) return fail(origin, 400, -32602, "at most 30 Solana mints and known coin ids");
+  if (await ipLimited(env, request, "px", 20)) return fail(origin, 429, -32005, "too many price requests, wait a minute");
+  try {
+    const [s, c] = await Promise.all([
+      solPrices(env, [...new Set(sol)]),
+      cached("coin", [...new Set(coins)], 60, async (miss) => {
+        const out = {};
+        try {
+          const j = await cgGet(env, `/simple/price?ids=${miss.join(",")}&vs_currencies=usd`);
+          if (j && typeof j === "object" && Object.keys(j).length) for (const id of miss) out[id] = own(j, id) ? priceOf(j[id] && j[id].usd) : null;
+        } catch {}
+        return out;
+      }),
+    ]);
+    const solOut = {}, by = {}, liq = {};
+    for (const m of Object.keys(s)) { solOut[m] = s[m] ? s[m].usd : null; if (s[m]) { by[m] = s[m].by; if (typeof s[m].liq === "number") liq[m] = s[m].liq; } }
+    return new Response(JSON.stringify({ sol: solOut, coins: c, by, liq }), { headers: { ...cors(origin), "content-type": "application/json" } });
+  } catch {
+    return fail(origin, 502, -32603, "prices are not available right now");
+  }
+}
+
+function sidePools(list, mint) {
+  const out = [];
+  for (const p of Array.isArray(list) ? list : []) {
+    const a = p && p.attributes, r = p && p.relationships;
+    if (!a || !r) continue;
+    const base = r.base_token && r.base_token.data && r.base_token.data.id, quote = r.quote_token && r.quote_token.data && r.quote_token.data.id;
+    const other = base === `solana_${mint}` ? quote : quote === `solana_${mint}` ? base : null;
+    if (!other || !TRUSTED.has(String(other).replace(/^solana_/, ""))) continue;
+    const t = a.transactions && a.transactions.h24;
+    if (!t || (num(t.unique_traders) || 0) < 10) continue;
+    out.push({ buys: num(t.buys) || 0, sells: num(t.sells) || 0 });
+  }
+  return out;
+}
+
+async function tokenCheck(request, env, origin) {
+  const g = gate(origin, request);
+  if (g) return g;
+  const { body, err } = await readJson(request, origin, 512);
+  if (err) return err;
+  if (Object.keys(body).some((k) => k !== "mint") || typeof body.mint !== "string" || !B58.test(body.mint)) return fail(origin, 400, -32602, "pass one Solana mint");
+  if (await ipLimited(env, request, "tc", 10)) return fail(origin, 429, -32005, "too many token checks, wait a minute");
+  const mint = body.mint;
+  const key = new Request(`https://rpc.opeq.io/cache/tc/${mint}`);
+  const hit = await caches.default.match(key);
+  if (hit) return new Response(await hit.text(), { headers: { ...cors(origin), "content-type": "application/json" } });
+  let jup, jupDown = false;
+  try { jup = (await jupGet([mint]))[mint] || null; } catch { jup = null; jupDown = true; }
+  let info = null, pools = null;
+  if (jup && jup.price) {
+    try {
+      [info, pools] = await Promise.all([
+        cgGet(env, `/onchain/networks/solana/tokens/${mint}/info`),
+        cgGet(env, `/onchain/networks/solana/tokens/${mint}/pools?page=1&sort=h24_volume_usd_liquidity_desc`),
+      ]);
+    } catch { return fail(origin, 502, -32603, "token data is not available right now"); }
+  }
+  const a = (info && info.data && info.data.attributes) || null;
+  const real = sidePools(pools && pools.data, mint);
+  const h = (a && a.holders) || {};
+  const out = {
+    mint, known: !!(a && Object.keys(a).length), traded: jupDown ? null : !!(jup && jup.price),
+    name: a && typeof a.name === "string" ? a.name.slice(0, 60) : null, symbol: a && typeof a.symbol === "string" ? a.symbol.slice(0, 20) : null,
+    mintAuthority: yesNo(a && a.mint_authority), freezeAuthority: yesNo(a && a.freeze_authority), honeypot: yesNo(a && a.is_honeypot),
+    holders: num(h.count), top10: num(h.distribution_percentage && h.distribution_percentage.top_10), devShare: num(a && a.developer_holding_percentage),
+    liquidityUsd: jup ? jup.liquidity : null, firstTraded: jup ? jup.createdAt : null, priceUsd: jup ? jup.price : null,
+    realPools: real.length, buys24h: real.reduce((n, p) => n + p.buys, 0), sells24h: real.reduce((n, p) => n + p.sells, 0),
+    source: { safety: "coingecko", holders: "coingecko", trades: "coingecko", liquidity: "jupiter" }, at: new Date().toISOString(),
+  };
+  const text = JSON.stringify(out);
+  await caches.default.put(key, new Response(text, { headers: { "content-type": "application/json", "cache-control": `max-age=${jupDown ? 20 : 120}` } }));
+  return new Response(text, { headers: { ...cors(origin), "content-type": "application/json" } });
+}
+
 export default {
   async fetch(request, env) {
     const origin = request.headers.get("origin");
     const url = new URL(request.url);
+    if (url.pathname === "/prices") return prices(request, env, origin);
+    if (url.pathname === "/token-check") return tokenCheck(request, env, origin);
     const evm = /^\/evm\/(\d{1,10})$/.exec(url.pathname);
     if (url.pathname !== "/" && !evm) return fail(origin, 404, -32601, "not found");
     if (evm && !evmUpstreams(env, evm[1]).length) return fail(origin, 404, -32601, "network not served");

@@ -21,6 +21,7 @@ The wallet runs as a Chrome extension, from a USB stick on Windows, and soon on 
 - **Bitcoin (beta)** from the same 24 words, with one-time addresses that keep public keys off the chain and spends sent privately to a miner. This hides keys from a quantum attacker; it is not post-quantum cryptography. See [Bitcoin](#bitcoin-beta).
 - **Swaps** through Jupiter on Solana and Uniswap on EVM, each checked and simulated before signing, and a **bridge** between Solana and the EVM networks through Relay.
 - **Multisig** vaults where every approval is a quantum-resistant signature, and a **lock for existing Safe and Squads multisigs** that makes an OPEQ approval required.
+- **Token Check and dollar values** on Solana, from CoinGecko data: before you buy a token, the swap screen tells you in plain words whether its creator can mint more or freeze it, how much money sits in its pools, how old they are, how concentrated the holders are and whether the price you get is far from the market. See [Token Check](#token-check-coingecko).
 - **AI agents** that pay for services over x402 from the wallet, up to an allowance the token program enforces on chain.
 - **DOKO**, futures trading agents you build by talking to your own Claude and run with paper money. See [DOKO](#doko-trading-agents-beta).
 - **An SDK** for developers: [`@opeqlabs/sdk`](https://www.npmjs.com/package/@opeqlabs/sdk) (see `sdk/`).
@@ -298,6 +299,40 @@ The Swap tab on Ethereum, Base, Arbitrum, Robinhood Chain, BNB Chain and Elysium
 - **Test run:** before signing and again after confirming, the whole batch is run as the account on both sources with `eth_call` and a code override (`evm/sim/OpeqSim.sol`, never deployed). It measures the real gas and what actually arrives, and refuses if less than the minimum would arrive. rpc.opeq.io allows exactly one code override per call for this.
 - **Built by the wallet:** approve(0), approve(exact amount), `multicall(deadline, [exactInput(Single) with amountOutMinimum, unwrapWETH9 or straight to the account, leftover WETH swept back, refundETH])`, approve(0), all in one atomic `execute`. The deadline is 5 minutes on Ethereum and BNB Chain and 10 elsewhere, and also caps the signature's own deadline.
 - Tests: `web/test/t_uniswap.mjs` against a fork (`anvil --fork-url https://mainnet.base.org --port 8551 --chain-id 8453`).
+
+## Token Check (CoinGecko)
+
+Built from 1 December 2026 for the CoinGecko x Superteam Long Tail hackathon, as a new feature of the existing wallet. Everything below is new; the rest of this README describes the wallet it lives in.
+
+**What it does for the user**
+
+- **Before you buy a token**, the Jupiter swap screen shows a short card: whether the token's creator can still mint more or freeze your balance, whether it looks like a honeypot, how much money sits in its pools and how old the main pool is, how much of the supply the 10 largest holders own, the creator's share, and whether more people sold than bought in the last day. Each point is one plain sentence and a coloured dot. A token CoinGecko has never seen is called out as such.
+- **A market price check on every swap.** The wallet compares the dollar value of what you pay with the dollar value of what you get. A gap of 3% or more shows a warning; a gap of 25% or more stops the swap before anything is signed. The review screen shows both values.
+- **Your balance in dollars.** The wallet shows the dollar value of your SOL and of each token, including small tokens that only trade on Solana DEXes, and says how many tokens have no price.
+
+**How CoinGecko API is used**
+
+The API key never reaches the browser. `rpc/worker.js` (the Cloudflare worker behind `rpc.opeq.io`) holds it as a secret and serves two routes to the wallet:
+
+| Route | CoinGecko endpoints | Cache |
+|---|---|---|
+| `POST /prices` | `/onchain/simple/networks/solana/token_price/{addresses}` for Solana tokens, `/simple/price` for coins | 60 s per token |
+| `POST /token-check` | `/onchain/networks/solana/tokens/{address}/info` (mint and freeze authority, honeypot, holders, top 10 share, creator share) and `/onchain/networks/solana/tokens/{address}/pools` (liquidity, pool age, 24 h buys and sells) | 120 s per token |
+
+Only known wallet origins can call them, each address is rate limited, and the worker caches every answer so many users looking at the same token cost one call. If CoinGecko does not answer, Solana prices fall back to Jupiter's price API and the wallet keeps working without dollar values or the card. `web/lib/prices.js` turns the data into the sentences and the price check; it has no network access of its own beyond the two routes. Data is credited to CoinGecko wherever it is shown.
+
+**How Solana is used**
+
+The card and the price check sit inside the wallet's Jupiter swap flow on Solana mainnet. The swap itself is signed by the user's OPEQ wallet, a Solana program-derived address whose every transaction carries a hash-based one-time signature instead of Ed25519, so the account stays safe from a future quantum computer. Token balances come from the user's SPL and Token-2022 accounts on Solana.
+
+**Setup**
+
+1. Put a CoinGecko API key on one line in `~/.opeq-coingecko-key` (`chmod 600`). A free Demo key works too: write it as `demo:CG-...`. See `.env.example`.
+2. Deploy the worker: `python3 deploy_rpc.py` adds the key as the `COINGECKO_KEY` secret.
+3. Build the extension: `python3 build_extension.py --net mainnet ...` (see Mainnet deployment) and load `build/extension-mainnet` as an unpacked extension, or install OPEQ Wallet from the Chrome Web Store.
+4. Open the wallet, go to Swap, pick a token to receive and enter an amount. The card appears under the quote.
+
+Tests: `web/test/t_prices.mjs` covers the sentences and the price check.
 
 ## Mainnet deployment
 

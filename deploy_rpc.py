@@ -43,6 +43,7 @@ def deploy():
         {"type": "ratelimit", "name": "SEND_LIMIT", "namespace_id": "4102", "simple": {"limit": 30, "period": 60}},
     ]
     bindings.append({"type": "ratelimit", "name": "GLOBAL", "namespace_id": "4103", "simple": {"limit": 6000, "period": 60}})
+    bindings.append({"type": "ratelimit", "name": "CG_LIMIT", "namespace_id": "4104", "simple": {"limit": 60, "period": 60}})
     up = upstream()
     if up:
         bindings.append({"type": "secret_text", "name": "UPSTREAM", "text": up})
@@ -61,6 +62,16 @@ def deploy():
         if missing and "--public-evm" not in sys.argv:
             raise SystemExit(f"{EVM_FILE} has no private endpoint for chains {missing}; add them or pass --public-evm")
         bindings.append({"type": "secret_text", "name": "EVM_UPSTREAM", "text": evm})
+    cg_file = os.path.expanduser("~/.opeq-coingecko-key")
+    if os.path.exists(cg_file):
+        if os.stat(cg_file).st_mode & 0o077:
+            raise SystemExit(f"{cg_file} must be readable only by you: chmod 600 {cg_file}")
+        cg = open(cg_file).read().strip()
+        if not cg or any(c.isspace() for c in cg):
+            raise SystemExit(f"{cg_file} must hold the CoinGecko API key on one line (prefix it with demo: for a Demo key)")
+        bindings.append({"type": "secret_text", "name": "COINGECKO_KEY", "text": cg})
+    elif "--no-coingecko" not in sys.argv:
+        raise SystemExit(f"{cg_file} is missing; deploying now would drop the CoinGecko key and the wallet's token check. Pass --no-coingecko only if that is what you want")
     meta = {"main_module": "worker.js", "compatibility_date": "2026-09-01", "bindings": bindings, "observability": {"enabled": False}}
     with open(WORKER, "rb") as f:
         code = f.read()

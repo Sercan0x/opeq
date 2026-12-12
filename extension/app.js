@@ -5,6 +5,7 @@ import { Rpc, pubkey, b58encode, SYSTEM, concat, u32, u64, eq, isOnCurve, unhex 
 import * as T from "./lib/tokens.js";
 import { balRow, held, repaint } from "./balrow.js";
 import * as J from "./lib/jupiter.js";
+import * as PX from "./lib/prices.js";
 import * as AG from "./lib/agent.js";
 import { feePayer } from "./feekey.js";
 import * as keep from "./keep.js";
@@ -44,7 +45,7 @@ function el(tag, cls, text) {
 
 function notes(...parts) {
   return parts.flatMap((x) => String(x || "").split("\n")).map((s) => s.trim()).filter(Boolean)
-    .map((text) => ({ text, warn: /^(Warning|This token|New accounts|After this|This address|Anyone can)/.test(text) }));
+    .map((text) => ({ text, warn: /^(Warning|This token|New accounts|After this|This address|Anyone can|Token check|You would get|The wallet could not compare)/.test(text) }));
 }
 
 function ask(msg, yes = "Confirm") {
@@ -487,6 +488,7 @@ async function refreshWallet() {
   $("dock").classList.toggle("hidden", inactive);
   $("w-bal").textContent = (bal / 1e9).toLocaleString("en-US", { maximumFractionDigits: 9 });
   repaint();
+  paintUsd().catch(() => {});
   if (r.inflight && !inactive) {
     const note = await session.ackInflight(st);
     if (note.message) log(note.message, note.state === "pending" ? "err" : "ok", note.state !== "pending");
@@ -545,6 +547,50 @@ const tokenName = (mint) => {
   return `${l} (unverified)`;
 };
 
+const PRICE_BASE = NET.prices || null;
+const pxMemo = new Map();
+async function pricesFor(mints, fresh = false) {
+  if (!PRICE_BASE) return {};
+  const now = Date.now(), want = [...new Set(mints)].filter((m) => { const h = pxMemo.get(m); return fresh || !h || now - h.at > 60000; });
+  if (want.length) {
+    const got = await PX.fetchPrices(PRICE_BASE, { sol: want });
+    for (const m of want) pxMemo.set(m, { p: Object.prototype.hasOwnProperty.call(got.sol, m) ? got.sol[m] : null, by: got.by[m] || null, liq: got.liq[m] || null, at: now });
+  }
+  const out = {};
+  for (const m of mints) { const h = pxMemo.get(m); out[m] = h ? h.p : null; }
+  return out;
+}
+
+const priceSource = (mints) => (mints.every((m) => (pxMemo.get(m) || {}).by === "coingecko") ? "CoinGecko" : "CoinGecko and Jupiter");
+
+function credit() {
+  const a = document.createElement("a");
+  a.href = PX.ATTRIBUTION.href; a.target = "_blank"; a.rel = "noopener noreferrer"; a.textContent = PX.ATTRIBUTION.text;
+  return a;
+}
+
+let usdGen = 0;
+async function paintUsd() {
+  const box = $("w-usd");
+  if (!box || !PRICE_BASE || !session) { if (box) box.classList.add("hidden"); return; }
+  const g = ++usdGen;
+  const lamports = BigInt(Math.round(Number($("w-bal").textContent.replace(/,/g, "")) * 1e9) || 0);
+  let px;
+  try { px = await pricesFor([SOL_MINT, ...tokens.map((t) => t.mint)]); } catch { if (g === usdGen) box.classList.add("hidden"); return; }
+  if (g !== usdGen) return;
+  let total = PX.usdOf(lamports, 9, px[SOL_MINT]) || 0, unpriced = 0;
+  for (const t of tokens) {
+    const raw = PX.usdOf(t.amount, t.decimals, px[t.mint]);
+    const v = listedMint(t.mint) ? raw : PX.sellable(raw, (pxMemo.get(t.mint) || {}).liq);
+    if (v === null) unpriced++; else total += v;
+    const cell = document.querySelector(`#t-list [data-usd="${t.mint}"]`);
+    if (cell) cell.textContent = PX.formatUsd(v);
+  }
+  box.textContent = `about ${PX.formatUsd(total)}${unpriced ? `, ${unpriced} token${unpriced > 1 ? "s" : ""} without a price` : ""}`;
+  box.append(credit());
+  box.classList.remove("hidden");
+}
+
 async function refreshTokens() {
   if (!session) return;
   const owner = session;
@@ -566,12 +612,15 @@ async function refreshTokens() {
     const m = document.createElement("span"); m.className = "mint mono"; m.textContent = t.mint;
     left.append(nm, m);
     const right = document.createElement("div"); right.className = "mono amt"; right.textContent = T.formatAmount(t.amount, t.decimals);
+    if (PRICE_BASE) { const u = document.createElement("small"); u.dataset.usd = t.mint; right.append(u); }
     row.append(left, right); list.append(row);
     const o = document.createElement("option"); o.value = t.mint;
     o.textContent = `${tokenName(t.mint)}${KNOWN.has(pubkey(t.mint).join(",")) || !labels.get(t.mint) ? "" : ` ${short(t.mint)}`} (${T.formatAmount(t.amount, t.decimals)})`;
     sel.append(o);
   });
   if (tokens.some((t) => t.mint === chosen)) sel.value = chosen;
+  if (PRICE_BASE && tokens.length) { const p = document.createElement("p"); p.className = "px-credit"; p.append("Values in dollars: ", credit()); list.append(p); }
+  paintUsd().catch(() => {});
   fillSwap();
   refreshAgents(owner, fresh).catch(() => {});
 }
@@ -773,6 +822,51 @@ function quoteView(out, min, route) {
   $("j-route").textContent = route;
 }
 
+const tcMemo = new Map();
+async function checkToken(mint) {
+  const h = tcMemo.get(mint);
+  if (h && Date.now() - h.at < 120000) return h.c;
+  const c = await PX.tokenCheck(PRICE_BASE, mint);
+  tcMemo.set(mint, { c, at: Date.now() });
+  return c;
+}
+
+async function marketGap(from, to, amount, fromDec, out, toDec, fresh = false) {
+  const px = await pricesFor([from, to], fresh);
+  return PX.gapNote(PX.usdOf(amount, fromDec, px[from]), PX.usdOf(out, toDec, px[to]));
+}
+
+const isToken22 = (prog) => !!prog && prog.join(",") === T.TOKEN22.join(",");
+const listedMint = (mint) => PX.STABLES.has(mint);
+
+let checkSeq = 0;
+async function paintCheck(from, to, amount, fromDec, out, toDec, toProg) {
+  const box = $("j-check");
+  if (!box) return;
+  const seq = ++checkSeq;
+  if (!PRICE_BASE) { box.classList.add("hidden"); return; }
+  box.className = "tcheck"; box.textContent = ""; box.append(el("h4", "", to === SOL_MINT ? "Checking the price…" : `Checking ${symOf(to)}…`));
+  let gap = null, c = null;
+  const [g, ck] = await Promise.allSettled([marketGap(from, to, amount, fromDec, out, toDec), to === SOL_MINT ? Promise.resolve(null) : checkToken(to)]);
+  if (seq !== checkSeq) return;
+  if (g.status === "fulfilled") gap = g.value;
+  if (ck.status === "fulfilled") c = ck.value;
+  const v = c ? PX.verdict(c, Date.now(), { listed: listedMint(to), token2022: isToken22(toProg) }) : null;
+  const lines = [];
+  if (gap) lines.push({ level: gap.level === "refuse" ? "danger" : gap.level === "unknown" ? "caution" : gap.level, text: gap.text });
+  if (v) lines.push(...v.lines);
+  else if (to !== SOL_MINT) lines.push({ level: "caution", text: "The token check is not available right now. Check the mint address before you buy." });
+  const level = lines.some((l) => l.level === "danger") ? "danger" : lines.some((l) => l.level === "caution") ? "caution" : "ok";
+  box.textContent = "";
+  box.className = `tcheck ${level}`;
+  const h = document.createElement("h4");
+  h.textContent = to === SOL_MINT ? "Price check" : `Token check for ${symOf(to)}: ${PX.headline({ level }).toLowerCase()}`;
+  const ul = document.createElement("ul");
+  for (const l of lines) { const li = document.createElement("li"); li.className = l.level; li.textContent = l.text; ul.append(li); }
+  const foot = document.createElement("p"); foot.className = "tc-foot"; foot.append(`${to === SOL_MINT ? "Prices from CoinGecko." : PX.CHECK_CREDIT} `, credit());
+  box.append(h, ul, foot);
+}
+
 let jupTimer = null, jupSeq = 0;
 function scheduleJup() {
   if (!NET.jupiter) return;
@@ -781,7 +875,7 @@ function scheduleJup() {
   $("j-mint").classList.toggle("hidden", $("j-to").value !== "other");
   clearTimeout(jupTimer);
   const seq = ++jupSeq;
-  if (!$("j-amt").value.trim()) { quoteView("0", "", "Jupiter"); return; }
+  if (!$("j-amt").value.trim()) { quoteView("0", "", "Jupiter"); checkSeq++; if ($("j-check")) $("j-check").classList.add("hidden"); return; }
   $("j-out").classList.add("wait");
   jupTimer = setTimeout(async () => {
     try {
@@ -797,9 +891,10 @@ function scheduleJup() {
         via = true;
       }
       if (seq !== jupSeq) return;
+      paintCheck(from, to, amount, fi.decimals, BigInt(q.outAmount), ti.decimals, ti.prog).catch(() => {});
       quoteView(T.formatAmount(BigInt(q.outAmount), ti.decimals), `At least ${T.formatAmount(J.minOut(q), ti.decimals)} ${symOf(to)}`,
         via ? `${symOf(from)} to SOL to ${symOf(to)}` : J.labels(q).join(", "));
-    } catch (e) { if (seq === jupSeq) quoteView("0", String(e.message || e).slice(0, 110), "Jupiter"); }
+    } catch (e) { if (seq === jupSeq) { quoteView("0", String(e.message || e).slice(0, 110), "Jupiter"); checkSeq++; if ($("j-check")) $("j-check").classList.add("hidden"); } }
     finally { if (seq === jupSeq) $("j-out").classList.remove("wait"); }
   }, 600);
 }
@@ -1246,7 +1341,16 @@ function initWallet() {
       const topPlan = await planTopup(first.txs[0], first.tables, spend, false);
       const planned = Date.now();
       const route = plan.via ? `${symOf(from)} to SOL to ${symOf(to)}` : J.labels(first.q).join(", ");
+      let gap = null, tc = null;
+      if (PRICE_BASE) {
+        const [g, ck] = await Promise.allSettled([marketGap(from, to, amount, fi.decimals, plan.min, ti.decimals, true), to === SOL_MINT ? Promise.resolve(null) : checkToken(to)]);
+        gap = g.status === "fulfilled" ? g.value : PX.gapNote(null, null);
+        tc = ck.status === "fulfilled" && ck.value ? PX.verdict(ck.value, Date.now(), { listed: listedMint(to), token2022: isToken22(ti.prog) }) : null;
+        if (gap.level === "refuse" && priceSource([from, to]) === "CoinGecko") throw new Error(`${gap.text} Nothing was signed`);
+        if (gap.level === "refuse") gap = { ...gap, level: "danger", text: gap.text.replace("so the wallet will not sign this swap", "so check the amount before you swap") };
+      }
       const rows = [["You get about", `${T.formatAmount(plan.out, ti.decimals)} ${symOf(to)}`], ["At least", `${T.formatAmount(plan.min, ti.decimals)} ${symOf(to)}`], ["Route", `${route} (Jupiter)`]];
+      if (gap && gap.bps !== null) { const px = await pricesFor([from, to]); rows.push(["Market value", `you pay ${PX.formatUsd(PX.usdOf(amount, fi.decimals, px[from]))}, you get at least ${PX.formatUsd(PX.usdOf(plan.min, ti.decimals, px[to]))} (${priceSource([from, to])})`]); }
       if (to !== SOL_MINT && !KNOWN.has(pubkey(to).join(","))) rows.push(["Token mint", to, true]);
       rows.push(["Network fee", `about ${sol((await networkFee(CU_JUP)) * ntx)} SOL${ntx > 1 ? ` for ${ntx} transactions` : ""}`]);
       if (!(await ask({ tag: NET.mainnet ? "Solana mainnet, real funds" : "Solana devnet, test funds", title: `Swap ${shown} ${symOf(from)} for ${symOf(to)}`, rows,
@@ -1255,6 +1359,8 @@ function initWallet() {
           plan.via ? "There is no direct pool, so this is two swaps through SOL. If the price moves between them, the second swap is skipped and you keep the SOL." : "",
           ntx > (plan.via ? 2 : 1) ? "The route is large, so the wallet prepares your token accounts in a separate transaction first." : "",
           to !== SOL_MINT && !KNOWN.has(pubkey(to).join(",")) ? "This token is not on the wallet's known list. Anyone can create a token with any name. Check the mint address above against the project's official site before you buy." : "",
+          gap && gap.level !== "ok" ? gap.text : "",
+          tc ? tc.lines.filter((l) => l.level === "danger").map((l) => `Token check: ${l.text}`).join("\n") : "",
           ext, topPlan.note, low) }, "Swap"))) return;
       if (Date.now() - planned > 45000) throw new Error("this price is more than 45 seconds old. Nothing was signed; review the swap again for a fresh price");
       if (topPlan.amount) { await topup(topPlan, spend); refreshFee().catch(() => {}); }

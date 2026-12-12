@@ -348,7 +348,7 @@
       <div class="cpu-pins" aria-hidden="true"></div><svg class="trace" viewBox="0 0 120 190" preserveAspectRatio="none" aria-hidden="true"><g class="tr-dim"><path d="M120 40H92L80 52V110L68 122H40"/><path d="M120 150H100L90 140V80"/></g><path class="tr-lit" d="M120 40H92L80 52V90"/><circle class="tr-dot" cx="80" cy="90" r="2.5"/></svg><i class="hole hole-b" aria-hidden="true"></i>
       <div class="cpu-die">
         <p class="silk-line mono"><span class="chain-slot"></span><span class="tag">WOTS+ / SHA-256</span><span class="vh" id="w-status">…</span></p>
-        <p class="bal"><span id="w-bal">…</span><small>SOL</small></p>
+        <p class="bal"><span id="w-bal">…</span><small>SOL</small></p><p class="usdline hidden" id="w-usd"></p>
         <div class="addr-row">
           <p class="mono addr" id="w-addr"></p>
           <button class="icon-btn small" id="w-copy" type="button" title="Copy address">
@@ -442,9 +442,10 @@
             <div><span>Route</span><b id="j-route">Jupiter</b></div>
             <div><span>Cancel if the price moves</span><span class="jx-chips" id="j-slip"><button type="button" data-slip="50" aria-pressed="false">0.5%</button><button type="button" data-slip="100" aria-pressed="true">1%</button><button type="button" data-slip="300" aria-pressed="false">3%</button></span></div>
           </div>
+          <div class="tcheck hidden" id="j-check" aria-live="polite"></div>
           <button class="btn btn-solid wide" id="j-go" type="button">Review swap</button>
           <p class="ok" id="j-ok"></p><p class="err" id="j-err" role="alert"></p>
-          <p class="hint jx-note">Prices and routes come from Jupiter. The wallet checks every instruction before it signs.</p>
+          <p class="hint jx-note">Routes come from Jupiter. Market prices and token checks: <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener noreferrer">Data from CoinGecko</a>. The wallet checks every instruction before it signs.</p>
         </div>
         <div id="x-box">
         <p class="hint" data-only="devnet">Raydium pool of the DEMO test token. One quantum-resistant signature covers the whole swap.</p>

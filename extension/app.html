@@ -358,7 +358,7 @@
         <div class="cpu-pins" aria-hidden="true"></div>
         <div class="cpu-die">
           <p class="silk-line mono">OPEQ Q1 <span id="w-status">…</span></p>
-          <p class="bal"><span id="w-bal">…</span><small>SOL</small></p>
+          <p class="bal"><span id="w-bal">…</span><small>SOL</small></p><p class="usdline hidden" id="w-usd"></p>
           <p class="mono addr" id="w-addr"></p>
           <dl class="kv">
             <div><dt>Status</dt><dd id="w-state">…</dd></div>
@@ -464,9 +464,10 @@
               <div><span>Route</span><b id="j-route">Jupiter</b></div>
               <div><span>Cancel if the price moves</span><span class="jx-chips" id="j-slip"><button type="button" data-slip="50" aria-pressed="false">0.5%</button><button type="button" data-slip="100" aria-pressed="true">1%</button><button type="button" data-slip="300" aria-pressed="false">3%</button></span></div>
             </div>
-            <button class="btn btn-solid wide" id="j-go" type="button">Review swap</button>
+            <div class="tcheck hidden" id="j-check" aria-live="polite"></div>
+          <button class="btn btn-solid wide" id="j-go" type="button">Review swap</button>
             <p class="ok" id="j-ok"></p><p class="err" id="j-err" role="alert"></p>
-            <p class="hint jx-note">Prices and routes come from Jupiter. The wallet checks every instruction before it signs.</p>
+            <p class="hint jx-note">Routes come from Jupiter. Market prices and token checks: <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener noreferrer">Data from CoinGecko</a>. The wallet checks every instruction before it signs.</p>
           </div>
           <div id="x-box">
           <p class="hint" data-only="devnet">Swaps through a Raydium pool of the DEMO test token. One quantum-resistant signature covers the whole swap.</p>
