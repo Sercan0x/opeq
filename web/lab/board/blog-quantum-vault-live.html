@@ -61,7 +61,7 @@
   <p>Grover&#x27;s algorithm can speed up a hash search on a quantum computer, at most by a square root. Nothing close to running it at this scale in minutes is known. 96 bits is there for more margin.</p>
   <h2 id="speed-on-your-own-graphics-card">Speed on your own graphics card</h2>
   <p>The search runs in WebGPU, inside the browser. I generate the kernel with SHA-256 fully unrolled and its schedule kept in registers, four tries per thread, two batches in flight, and a cheap prefilter in front of the exact check that I tested against a million edge cases without a single miss.</p>
-  <ul><li>Laptop RTX 4050 in Chrome: 426 million tries per second, about 4.4 hours per 88-bit part on average.</li><li>96 bits: about 42 days on the same laptop, a few days on a strong desktop GPU.</li><li>For comparison, my CUDA search on an RTX 5090 runs at 3.97 billion per second, about 30 minutes per 88-bit part.</li></ul>
+  <ul><li>Laptop RTX 4050 in Chrome: 426 million tries per second, about 4.4 hours per 88-bit part on average.</li><li>96 bits: about 46 days on the same laptop, about five days on an RTX 5090.</li><li>For comparison, my CUDA search on an RTX 5090 runs at 3.97 billion per second, about 30 minutes per 88-bit part.</li></ul>
   <p>The card shows the expected time for your own computer before you set anything up.</p>
   <h2 id="check-it-yourself">Check it yourself</h2>
   <p>Regtest, full 88-bit difficulty: a withdrawal solved on one RTX 5090, accepted by Bitcoin Core&#x27;s normal mempool and mined in block 120. All 120 blocks are in the repository. Feed them to an empty regtest node and Bitcoin Core validates the withdrawal with its own code:</p>
