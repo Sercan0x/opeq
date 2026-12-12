@@ -1,5 +1,5 @@
 export const ATTRIBUTION = { text: "Data from CoinGecko", href: "https://www.coingecko.com/en/api" };
-export const CHECK_CREDIT = "Safety, holder and trade data from CoinGecko. Pool liquidity from Jupiter.";
+export const CHECK_CREDIT = "Pool liquidity from Jupiter.";
 export const STABLES = new Set(["EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB", "2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo"]);
 export const TRUSTED_VALUE_LIQUIDITY = 100000;
 export const WARN_GAP_BPS = 300;

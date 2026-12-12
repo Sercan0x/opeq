@@ -578,7 +578,9 @@ async function paintUsd() {
   let px;
   try { px = await pricesFor([SOL_MINT, ...tokens.map((t) => t.mint)]); } catch { if (g === usdGen) box.classList.add("hidden"); return; }
   if (g !== usdGen) return;
-  let total = PX.usdOf(lamports, 9, px[SOL_MINT]) || 0, unpriced = 0;
+  const solUsd = PX.usdOf(lamports, 9, px[SOL_MINT]);
+  if ($("w-home-usd")) $("w-home-usd").textContent = solUsd === null ? "" : PX.formatUsd(solUsd);
+  let total = solUsd || 0, unpriced = 0;
   for (const t of tokens) {
     const raw = PX.usdOf(t.amount, t.decimals, px[t.mint]);
     const v = listedMint(t.mint) ? raw : PX.sellable(raw, (pxMemo.get(t.mint) || {}).liq);
@@ -798,7 +800,7 @@ function fillSwap() {
 function flipState() {
   const to = $("j-to").value;
   $("j-flip").disabled = to === "other" || ![...$("j-from").options].some((o) => o.value === to);
-  $("j-flip").title = $("j-flip").disabled ? `You hold no ${symOf(to === "other" ? "" : to) || "of that token"} to pay with` : "Switch pay and receive";
+  $("j-flip").title = $("j-flip").disabled ? (to === "other" ? "Pick a token you hold to switch" : `You hold no ${symOf(to)} to pay with`) : "Switch pay and receive";
 }
 
 function balanceOf(from) {
@@ -863,7 +865,8 @@ async function paintCheck(from, to, amount, fromDec, out, toDec, toProg) {
   h.textContent = to === SOL_MINT ? "Price check" : `Token check for ${symOf(to)}: ${PX.headline({ level }).toLowerCase()}`;
   const ul = document.createElement("ul");
   for (const l of lines) { const li = document.createElement("li"); li.className = l.level; li.textContent = l.text; ul.append(li); }
-  const foot = document.createElement("p"); foot.className = "tc-foot"; foot.append(`${to === SOL_MINT ? "Prices from CoinGecko." : PX.CHECK_CREDIT} `, credit());
+  const foot = document.createElement("p"); foot.className = "tc-foot"; if (to !== SOL_MINT) foot.append(`${PX.CHECK_CREDIT} `);
+  foot.append(credit());
   box.append(h, ul, foot);
 }
 
@@ -875,7 +878,10 @@ function scheduleJup() {
   $("j-mint").classList.toggle("hidden", $("j-to").value !== "other");
   clearTimeout(jupTimer);
   const seq = ++jupSeq;
-  if (!$("j-amt").value.trim()) { quoteView("0", "", "Jupiter"); checkSeq++; if ($("j-check")) $("j-check").classList.add("hidden"); return; }
+  checkSeq++;
+  if ($("j-check")) $("j-check").classList.add("hidden");
+  if (!$("j-amt").value.trim()) { quoteView("0", "", "Jupiter"); return; }
+  if ($("j-to").value === "other" && !$("j-mint").value.trim()) { quoteView("0", "Paste the token mint address", "Jupiter"); return; }
   $("j-out").classList.add("wait");
   jupTimer = setTimeout(async () => {
     try {
