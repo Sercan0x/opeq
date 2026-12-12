@@ -7,7 +7,7 @@ const PRICE = "https://lite-api.jup.ag/price/v3?ids=";
 const SOL_MINT = "So11111111111111111111111111111111111111112";
 const SYSTEM = "11111111111111111111111111111111";
 const ETH_MINT = "7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs";
-const EVM = [[1, "Ethereum"], [8453, "Base"], [42161, "Arbitrum"], [4663, "Robinhood Chain"], [57073, "Ink"], [99901, "Elysium", "HYPE"]];
+const EVM = [[1, "Ethereum"], [8453, "Base"], [42161, "Arbitrum"], [4663, "Robinhood Chain"], [57073, "Ink"], [56, "BNB Chain", "BNB"], [99901, "Elysium", "HYPE"]];
 const SHOWN = 6;
 const LABELS = 10;
 
@@ -123,7 +123,7 @@ function render(kind, title, say, h) {
   const rest = h.rows.length - SHOWN;
   const notes = [];
   if (rest > 0) notes.push(`and ${rest} more token${rest === 1 ? "" : "s"}`);
-  if (h.evm) notes.push("Native ETH and HYPE only, on Ethereum, Base, Arbitrum, Robinhood Chain, Ink and Elysium; ERC-20 tokens and other networks are not counted");
+  if (h.evm) notes.push("Native ETH, BNB and HYPE only, on Ethereum, Base, Arbitrum, Robinhood Chain, Ink, BNB Chain and Elysium; ERC-20 tokens and other networks are not counted");
   if (h.failed && h.failed.length) notes.push(`could not reach ${h.failed.join(", ")}`);
   if (h.unpriced) notes.push(`${h.unpriced} without a market price, not counted in the total`);
   if (!h.rows.length) notes.push("This address holds nothing right now.");

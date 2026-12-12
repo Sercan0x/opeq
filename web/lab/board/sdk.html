@@ -51,7 +51,7 @@
   <p>The OPEQ SDK puts quantum-resistant accounts into your own code. An OPEQ account is controlled by one-time hash-based keys (WOTS+ in a Merkle tree of 1024 keys) instead of an elliptic-curve key, so a quantum computer that breaks Ed25519 or secp256k1 does not break it.</p>
   <p>It is the same code the OPEQ wallet runs. The library is copied byte for byte from the wallet, and the test suite fails if the two ever differ. It has no dependencies and is open source under the Apache 2.0 license.</p>
   <dl class="list">
-    <div><dt>Networks</dt><dd>Solana, Ethereum, Base, Arbitrum, Robinhood Chain, Ink, Elysium and Bitcoin</dd></div>
+    <div><dt>Networks</dt><dd>Solana, Ethereum, Base, Arbitrum, Robinhood Chain, Ink, BNB Chain, Elysium and Bitcoin</dd></div>
     <div><dt>Accounts</dt><dd>Create, recover from 24 words, activate or set up, send, run any transaction, rekey</dd></div>
     <div><dt>Bitcoin</dt><dd>One-time addresses, private sending, the quantum tripwire, ownership seals, and the quantum vault</dd></div>
     <div><dt>AI agents</dt><dd>x402 payments under a spending limit you set and can revoke</dd></div>
@@ -125,6 +125,7 @@ acct.close();</pre>
     <div><dt>42161</dt><dd>Arbitrum</dd></div>
     <div><dt>4663</dt><dd>Robinhood Chain</dd></div>
     <div><dt>57073</dt><dd>Ink</dd></div>
+    <div><dt>56</dt><dd>BNB Chain</dd></div>
     <div><dt>99901</dt><dd>Elysium, gas in HYPE</dd></div>
   </dl>
   <ul>

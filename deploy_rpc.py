@@ -1,4 +1,5 @@
 import json
+import re
 import os
 import sys
 
@@ -52,11 +53,11 @@ def deploy():
         raise SystemExit(f"{EVM_FILE} is missing; the EVM routes would fall back to the same public RPCs the wallet uses as its second source. Pass --public-evm only if that is what you want")
     if evm:
         from urllib.parse import urlparse
-        checks = {"mainnet.base.org", "arb1.arbitrum.io", "rpc.mainnet.chain.robinhood.com", "ethereum-rpc.publicnode.com", "rpc.elysium.kinetiq.xyz", "rpc-qnd.inkonchain.com"}
-        same = sorted(c for c, urls in json.loads(evm).items() for u in urls if urlparse(u).hostname in checks)
+        checks = {"mainnet.base.org", "arb1.arbitrum.io", "rpc.mainnet.chain.robinhood.com", "ethereum-rpc.publicnode.com", "rpc.elysium.kinetiq.xyz", "rpc-qnd.inkonchain.com", "bsc-dataseed.bnbchain.org"}
+        same = sorted(c for c, urls in json.loads(evm).items() for u in urls if urlparse(u).hostname in checks or (c == "56" and re.search(r"(^|\.)(bnbchain\.org|binance\.org|defibit\.io|ninicoin\.io)$", urlparse(u).hostname or "")))
         if same:
             raise SystemExit(f"chains {same} use the wallet's own second-source RPC as the upstream; the two sources would no longer be independent")
-        missing = sorted({"1", "8453", "42161", "4663", "57073", "99901"} - set(json.loads(evm)))
+        missing = sorted({"1", "8453", "42161", "4663", "57073", "56", "99901"} - set(json.loads(evm)))
         if missing and "--public-evm" not in sys.argv:
             raise SystemExit(f"{EVM_FILE} has no private endpoint for chains {missing}; add them or pass --public-evm")
         bindings.append({"type": "secret_text", "name": "EVM_UPSTREAM", "text": evm})

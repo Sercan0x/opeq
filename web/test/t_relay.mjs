@@ -10,7 +10,8 @@ const SOL_USER = "5Tdzw7ytncu1LgF9cTdbc6oqzEJ9EVQgnGy8JWrfrsn4";
 const user = (id) => (R.isSolana(id) ? SOL_USER : EVM_USER);
 const now = () => Math.floor(Date.now() / 1000);
 
-ok(R.destinations(R.SOLANA_ID).join() === "1,4663,8453,42161,57073,99901", "Solana bridges to all six EVM networks");
+ok(R.destinations(R.SOLANA_ID).join() === "1,56,4663,8453,42161,57073,99901", "Solana bridges to all seven EVM networks");
+ok(R.kinds(56, 8453).join() === "native,usdc" && R.kinds(R.SOLANA_ID, 56).join() === "native,usdc" && R.kinds(56, 99901).join() === "native,usdc" && R.ASSETS[56].usdc.decimals === 18 && R.ASSETS[56].native.symbol === "BNB", "BNB Chain moves BNB and its 18-decimal USDC both ways");
 ok(R.kinds(57073, 8453).join() === "native,usdc" && R.kinds(R.SOLANA_ID, 57073).join() === "native,usdc" && R.kinds(57073, 99901).join() === "native,usdc", "Ink moves ETH and USDC both ways");
 ok(R.kinds(4663, 8453).join() === "native", "Robinhood bridges ETH only");
 ok(R.kinds(8453, R.SOLANA_ID).join() === "native,usdc", "Base to Solana offers ETH/SOL and USDC");
@@ -35,6 +36,12 @@ const ROUTES = [
   [57073, 42161, "native", 1000000000000000n],
   [57073, R.SOLANA_ID, "usdc", 5000000n],
   [R.SOLANA_ID, 57073, "native", 10000000n],
+  [8453, 56, "usdc", 5000000n],
+  [56, 8453, "usdc", 5000000000000000000n],
+  [R.SOLANA_ID, 56, "usdc", 5000000n],
+  [56, R.SOLANA_ID, "usdc", 5000000000000000000n],
+  [56, 42161, "native", 5000000000000000n],
+  [8453, 56, "native", 1000000000000000n],
 ];
 const live = [];
 for (const [from, to, kind, amount] of ROUTES) {
@@ -88,6 +95,19 @@ if (live.length) {
   const c = R.check(q, req, now());
   ok(!R.matchesApi(t, req.originChainId, R.evmCalls(EVM_USER, req.originCurrency, BigInt(req.amount), c.orderId)), "a changed Relay deposit no longer matches ours");
 }
+
+const scaled = (label, l, mult, div, re) => {
+  if (!l) { console.log("SKIP", label); return; }
+  const t = clone(l.q); const p = t.protocol.v2.orderData.output.payments[0];
+  p.expectedAmount = (BigInt(l.req.amount) * mult / div).toString(); p.minimumAmount = (BigInt(p.expectedAmount) * 995n / 1000n).toString();
+  if (re) throws(() => R.check(t, l.req, now()), re, label); else { try { R.check(t, l.req, now()); ok(true, label); } catch (e) { ok(false, `${label}: ${e.message}`); } }
+};
+const toBnb = live.find((l) => l.req.originChainId === 8453 && l.req.destinationChainId === 56 && l.req.destinationCurrency !== "0x0000000000000000000000000000000000000000");
+const fromBnb = live.find((l) => l.req.originChainId === 56 && l.req.destinationChainId === 8453);
+scaled("6 to 18 decimals: Base USDC to BNB Chain paying out half is refused", toBnb, 10n ** 12n, 2n, /more than 10%/);
+scaled("6 to 18 decimals: a fair payout scaled by 10^12 passes", toBnb, 10n ** 12n * 99n, 100n, null);
+scaled("18 to 6 decimals: BNB Chain USDC to Base paying out half is refused", fromBnb, 1n, 2n * 10n ** 12n, /more than 10%/);
+scaled("18 to 6 decimals: a fair payout scaled down by 10^12 passes", fromBnb, 99n, 100n * 10n ** 12n, null);
 
 const st = live.length && live[0].q.requestId ? await R.status(live[0].q.requestId).catch((e) => ({ status: "error " + e.message })) : null;
 if (st) ok(typeof st.status === "string", `status endpoint answers (${st.status})`);

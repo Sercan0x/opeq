@@ -74,15 +74,15 @@
   <h2 id="overview">Overview</h2>
   <p>opeq is a wallet built to resist quantum computers. Your funds sit in an address that has no private key at all, and the code on chain moves them only after it checks a hash-based signature (WOTS+ in a Merkle tree, the same family as NIST's SLH-DSA). Nothing in any network protocol has to change.</p>
   <dl class="list">
-    <div><dt>Networks</dt><dd>Solana, six EVM networks (Ethereum, Base, Arbitrum, Robinhood Chain, Ink and Elysium), and Bitcoin.</dd></div>
+    <div><dt>Networks</dt><dd>Solana, seven EVM networks (Ethereum, Base, Arbitrum, Robinhood Chain, Ink, BNB Chain and Elysium), and Bitcoin.</dd></div>
     <div><dt>Apps</dt><dd>OPEQ Wallet for Chrome, and OPEQ USB, a wallet that runs from a USB drive on Windows. A devnet test wallet runs on this website.</dd></div>
     <div><dt>One set of words</dt><dd>24 standard BIP39 words open your Solana wallet, your EVM account on every network and your Bitcoin wallet.</dd></div>
     <div><dt>Bridge</dt><dd>Move SOL, ETH and USDC between Solana and the EVM networks, always to your own address, with no OPEQ fee.</dd></div>
-    <div><dt>Optional multisig</dt><dd>Shared vaults that move funds only after several opeq wallets approve, on Solana and all six EVM networks.</dd></div>
+    <div><dt>Optional multisig</dt><dd>Shared vaults that move funds only after several opeq wallets approve, on Solana and all seven EVM networks.</dd></div>
     <div><dt>Open source</dt><dd>Apache 2.0, at <a href="https://github.com/Sercan0x/opeq" target="_blank" rel="noopener noreferrer">github.com/Sercan0x/opeq</a>.</dd></div>
   </dl>
   <h3>Why it matters</h3>
-  <p class="intro">Every Solana and EVM account today is protected by an elliptic-curve signature: Ed25519 on Solana, secp256k1 on Ethereum, Base, Arbitrum, Robinhood Chain, Ink and Elysium. Their safety rests on one assumption: you can't work out a private key from its public key.</p>
+  <p class="intro">Every Solana and EVM account today is protected by an elliptic-curve signature: Ed25519 on Solana, secp256k1 on Ethereum, Base, Arbitrum, Robinhood Chain, Ink, BNB Chain and Elysium. Their safety rests on one assumption: you can't work out a private key from its public key.</p>
         <h4>Shor's algorithm</h4>
         <p>In 1994 Peter Shor showed that a large enough quantum computer solves exactly that problem. Ed25519, secp256k1 and every elliptic curve in use today fall to it.</p>
         <h4>Your address is the key</h4>
@@ -126,10 +126,10 @@
   <h2 id="evm">EVM accounts</h2>
   <p>Every regular EVM address is an ECDSA key that a quantum computer could break once its public key has been seen. opeq gives you a smart-contract account instead. It holds your funds and moves them only after it checks a hash-based signature, the same scheme as on Solana, built on keccak256.</p>
   <dl class="list">
-    <div><dt>Same address</dt><dd>Your account has the same address on Ethereum, Base, Arbitrum, Robinhood Chain, Ink and Elysium. Receive only on these six: funds sent to it on any other network can't be used.</dd></div>
+    <div><dt>Same address</dt><dd>Your account has the same address on Ethereum, Base, Arbitrum, Robinhood Chain, Ink, BNB Chain and Elysium. Receive only on these seven: funds sent to it on any other network can't be used.</dd></div>
     <div><dt>Separate keys per network</dt><dd>Each network gets its own key trees, so a one-time key is never shared between networks.</dd></div>
     <div><dt>What you can do</dt><dd>Send and receive ETH and ERC-20 tokens (add a token by its contract), swap on Uniswap (Ethereum, Base, Arbitrum and Robinhood Chain), bridge, receive NFTs, rekey, and use multisig. Some exchanges can't withdraw to smart-contract accounts: send a small test amount first.</dd></div>
-    <div><dt>Costs</dt><dd>About 170,000 to 200,000 gas per send. On Base, Arbitrum, Robinhood Chain, Ink and Elysium (paid in HYPE) that is usually a cent or less; on Ethereum it depends on the gas price.</dd></div>
+    <div><dt>Costs</dt><dd>About 170,000 to 200,000 gas per send. On Base, Arbitrum, Robinhood Chain, Ink, BNB Chain and Elysium (paid in HYPE) that is usually a cent or less; on Ethereum it depends on the gas price.</dd></div>
     <div><dt>Two sources</dt><dd>The wallet reads every network through two independent RPC sources and refuses to continue when they disagree.</dd></div>
   </dl>
 
@@ -194,7 +194,7 @@
   </dl>
 
   <h2 id="bridge">Bridge</h2>
-  <p>Move funds between Solana and Ethereum, Base, Arbitrum, Robinhood Chain, Ink and Elysium from inside the wallet: the Bridge tab on Solana and on each EVM network. The bridge is run by <a href="https://relay.link" target="_blank" rel="noopener noreferrer">Relay</a>. OPEQ takes no fee; Relay's fee is shown before you sign.</p>
+  <p>Move funds between Solana and Ethereum, Base, Arbitrum, Robinhood Chain, Ink, BNB Chain and Elysium from inside the wallet: the Bridge tab on Solana and on each EVM network. The bridge is run by <a href="https://relay.link" target="_blank" rel="noopener noreferrer">Relay</a>. OPEQ takes no fee; Relay's fee is shown before you sign.</p>
   <h3>How to use it</h3>
   <ol class="steps">
     <li><b>Set up the other side first.</b> Funds always go to your own opeq address on the other network, so that account must exist: activated on Solana, Set up on an EVM network. The wallet tells you if it doesn't.</li>
@@ -211,7 +211,7 @@
   <table class="tbl">
     <thead><tr><th scope="col">Relay deposit contract</th><th scope="col">Address</th></tr></thead>
     <tbody>
-      <tr><th scope="row">EVM (all six networks, non-upgradable)</th><td class="addr">0x4cd00e387622c35bddb9b4c962c136462338bc31</td></tr>
+      <tr><th scope="row">EVM (all seven networks, non-upgradable)</th><td class="addr">0x4cd00e387622c35bddb9b4c962c136462338bc31</td></tr>
       <tr><th scope="row">Solana program</th><td class="addr">99vQwtBwYtrqqD9YSXbdum3KBdxPAVxYTaQ3cfnJSrN2</td></tr>
     </tbody>
   </table>
@@ -303,7 +303,7 @@
       </div>
     </div>
   
-  <p class="quiet">On Ethereum, Base, Arbitrum, Robinhood Chain, Ink and Elysium the same scheme runs inside a smart-contract account: the same ladders and tree, with keccak256 in place of SHA-256, and a small gas key paying the fees instead of the fee key.</p>
+  <p class="quiet">On Ethereum, Base, Arbitrum, Robinhood Chain, Ink, BNB Chain and Elysium the same scheme runs inside a smart-contract account: the same ladders and tree, with keccak256 in place of SHA-256, and a small gas key paying the fees instead of the fee key.</p>
   <h3>Compared</h3>
   <table class="tbl">
       <thead><tr><th scope="col"></th><th scope="col">Ed25519 wallet</th><th scope="col">Winternitz vault</th><th scope="col">opeq</th></tr></thead>
@@ -381,8 +381,8 @@ costs
 
   <h2 id="spec-evm">EVM specification</h2>
   <dl class="params">
-  <div><dt>networks</dt><dd><span>Ethereum (1), Base (8453), Arbitrum (42161), Robinhood Chain (4663), Ink (57073), Elysium (99901)</span></dd></div>
-  <div><dt>account factory</dt><dd><span>0xa9993f90af137adc80c70814d27fe4ecc773b50b, same address on all six, no owner</span></dd></div>
+  <div><dt>networks</dt><dd><span>Ethereum (1), Base (8453), Arbitrum (42161), Robinhood Chain (4663), Ink (57073), BNB Chain (56), Elysium (99901)</span></dd></div>
+  <div><dt>account factory</dt><dd><span>0xa9993f90af137adc80c70814d27fe4ecc773b50b, same address on all seven, no owner</span></dd></div>
   <div><dt>one-time signature</dt><dd><span>WOTS+ as on Solana, n = 16 bytes, w = 256, 18 chains, with keccak256 instead of SHA-256</span></dd></div>
   <div><dt>proof size</dt><dd><span>448 B (288 B signature + 160 B Merkle path)</span></dd></div>
   <div><dt>merkle tree</dt><dd><span>height 10, 1024 leaves</span><span>leaves 0..959 sign calls, 960..1023 only rekeys and device takeovers</span></dd></div>
@@ -407,7 +407,7 @@ rekey(new pub_seed, new root, leaf, deadline, salt, rnd, proof)</pre>
   <p class="quiet">Optional and separate from the wallet: a normal opeq wallet never needs it. Every owner is an opeq wallet or opeq account, so each approval is that owner's own hash-based signature. A proposal stores the full instructions or calls on chain, so every owner approves exactly what will run. Owner and threshold changes are proposals too, and they void every open proposal.</p>
 <dl class="params">
   <div><dt>Solana program</dt><dd><span>3qjjDf8MdqDTFmBm3zJfKFqZKbZ5xgZM1ntGYVeqEuHB</span><span>code sha256 83ff2e876a98bccc62080f739792860c0b964355b9848c0cf6695dee28fc222c</span><span>upgrade key: the admin opeq wallet, locked after the external audit</span></dd></div>
-  <div><dt>EVM factory</dt><dd><span>0x260e85a98575012b816605b0feacb6cfdde78cef on all six networks, immutable</span></dd></div>
+  <div><dt>EVM factory</dt><dd><span>0x260e85a98575012b816605b0feacb6cfdde78cef on all seven networks, immutable</span></dd></div>
   <div><dt>owners</dt><dd><span>Solana: up to 8 opeq wallets, named by their owner ID (account id)</span><span>EVM: up to 10 opeq accounts, checked by code hash</span></dd></div>
   <div><dt>Solana addresses (PDAs)</dt><dd><span>multisig = ["m", creator, nonce 32]</span><span>deposit address = ["v", multisig]</span><span>proposal = ["p", multisig, proposer, config u32, seq u32]</span></dd></div>
   <div><dt>EVM vault address</dt><dd><span>CREATE2 from (owners, threshold, nonce): the same on every network</span></dd></div>
@@ -443,8 +443,8 @@ execute(id, calls)        setOwners / setThreshold
       <tr><th scope="row">Swap lookup table (frozen)</th><td class="addr">FqmZkMZWoA3Z5c5epD9M1PSDts44iBojrqGyxE6xcJEq</td></tr>
       <tr><th scope="row">Multisig program (Solana)</th><td class="addr">3qjjDf8MdqDTFmBm3zJfKFqZKbZ5xgZM1ntGYVeqEuHB</td></tr>
       <tr><th scope="row">Its code sha256</th><td class="addr">83ff2e876a98bccc62080f739792860c0b964355b9848c0cf6695dee28fc222c</td></tr>
-      <tr><th scope="row">EVM account factory (all six networks)</th><td class="addr">0xa9993f90af137adc80c70814d27fe4ecc773b50b</td></tr>
-      <tr><th scope="row">EVM multisig factory (all six networks)</th><td class="addr">0x260e85a98575012b816605b0feacb6cfdde78cef</td></tr>
+      <tr><th scope="row">EVM account factory (all seven networks)</th><td class="addr">0xa9993f90af137adc80c70814d27fe4ecc773b50b</td></tr>
+      <tr><th scope="row">EVM multisig factory (all seven networks)</th><td class="addr">0x260e85a98575012b816605b0feacb6cfdde78cef</td></tr>
     </tbody>
   </table>
   <p class="quiet">Both Solana programs are reproducible from the source: the README shows the commands that print the hashes above.</p>
@@ -456,7 +456,7 @@ execute(id, calls)        setOwners / setThreshold
 
   <h2 id="roadmap">Roadmap</h2>
   <div class="road">
-      <div><h4 class="mono">done</h4><ul><li>On-chain program</li><li>Any-program CPI, tokens, Jupiter swaps</li><li>Rekey, quantum-safe upgrades</li><li>24 recovery words</li><li>Repeated internal security reviews</li><li>Chrome extension</li><li>USB edition for Windows</li><li>EVM: Ethereum, Base, Arbitrum, Robinhood Chain, Ink, Elysium</li><li>Multisig on Solana and EVM</li><li>Bridge between Solana and EVM</li><li>Swaps on EVM through Uniswap</li><li>SDK on npm: @opeqlabs/sdk</li><li>Bitcoin: one-time addresses, ownership seals, quantum tripwire</li><li>Bitcoin quantum vault, Find my vaults, vault backups</li><li>OPEQ lock for Safe and Squads</li><li>Quantum-resistant SOL staking</li><li>Agent wallets with x402</li><li>OPEQ Scan</li><li>OPEQ Quantum Explorer</li><li>DOKO trading agents</li></ul></div>
+      <div><h4 class="mono">done</h4><ul><li>On-chain program</li><li>Any-program CPI, tokens, Jupiter swaps</li><li>Rekey, quantum-safe upgrades</li><li>24 recovery words</li><li>Repeated internal security reviews</li><li>Chrome extension</li><li>USB edition for Windows</li><li>EVM: Ethereum, Base, Arbitrum, Robinhood Chain, Ink, BNB Chain, Elysium</li><li>Multisig on Solana and EVM</li><li>Bridge between Solana and EVM</li><li>Swaps on EVM through Uniswap</li><li>SDK on npm: @opeqlabs/sdk</li><li>Bitcoin: one-time addresses, ownership seals, quantum tripwire</li><li>Bitcoin quantum vault, Find my vaults, vault backups</li><li>OPEQ lock for Safe and Squads</li><li>Quantum-resistant SOL staking</li><li>Agent wallets with x402</li><li>OPEQ Scan</li><li>OPEQ Quantum Explorer</li><li>DOKO trading agents</li></ul></div>
       <div><h4 class="mono">next</h4><ul><li>More bridge routes</li><li>Android app</li><li>External audits</li><li>Upgrade governance: timelock or an immutable program</li></ul></div>
       <div><h4 class="mono">later</h4><ul><li>SDK: multisig support</li><li>Falcon signatures once SIMD-0416 lands</li></ul></div>
     </div>
@@ -464,7 +464,7 @@ execute(id, calls)        setOwners / setThreshold
 
   <h2 id="faq">Questions</h2>
   <div class="faqs">
-      <details><summary>Is opeq live?</summary><p>Yes. Quantum-resistant accounts are live on Solana and on Ethereum, Base, Arbitrum, Robinhood Chain, Ink and Elysium. On Bitcoin, the quantum vault locks coins behind hash puzzles; the everyday Bitcoin wallet uses one-time addresses, which hide your keys but are not post-quantum cryptography.</p></details>
+      <details><summary>Is opeq live?</summary><p>Yes. Quantum-resistant accounts are live on Solana and on Ethereum, Base, Arbitrum, Robinhood Chain, Ink, BNB Chain and Elysium. On Bitcoin, the quantum vault locks coins behind hash puzzles; the everyday Bitcoin wallet uses one-time addresses, which hide your keys but are not post-quantum cryptography.</p></details>
       <details><summary>When will quantum computers break Ed25519?</summary><p>Nobody knows. Published estimates range from five to twenty years. What is certain is that network-wide migrations take years, and that on Solana every public key is already visible on chain, as is the key of every EVM address that has sent a transaction.</p></details>
       <details><summary>Why not wait for Solana or Ethereum to add post-quantum signatures?</summary><p>A Falcon verification syscall has been proposed for Solana (SIMD-0416), and Ethereum researchers are working on post-quantum plans too. Protocol migrations are slow. opeq works today, on the networks as they are, and can adopt new signature types later.</p></details>
       <details><summary>Do I get a new address?</summary><p>Yes. Your opeq wallet is a new address. You move funds into it like into any other address. After that the address never changes.</p></details>
@@ -476,9 +476,9 @@ execute(id, calls)        setOwners / setThreshold
       <details><summary>How much does it cost?</summary><p>The normal 5000 lamport fee, plus a one-time activation of about 0.0015 SOL rent and 0.005 SOL kept on the fee key. A transfer uses about 160,000 compute units, well inside Solana's limits. When priority fees apply, they scale with compute units, so a busy network costs a little more than a plain transfer.</p></details>
       <details><summary>Why are the signatures so big?</summary><p>Hash-based signatures trade size for safety. 288 bytes of signature plus 160 bytes of Merkle path, 448 bytes in total, against 64 bytes for Ed25519. It still fits in one transaction, together with a swap.</p></details>
       <details><summary>Which apps work?</summary><p>Any program that accepts a signer. Tested: system transfers, SPL Token, Token-2022, associated token accounts, Memo, and swaps through Jupiter on mainnet. Large transactions need address lookup tables, which opeq supports. Programs that demand an Ed25519 signature from the wallet itself can't work with any program-based wallet.</p></details>
-      <details><summary>How does opeq work on EVM networks?</summary><p>Every EVM address you know is an ECDSA key that a quantum computer could break once its public key is seen. opeq gives you a smart-contract account instead. It holds your funds and moves them only after it checks a hash-based signature, the same scheme as on Solana, built on keccak256. The account has the same address on Ethereum, Base, Arbitrum, Robinhood Chain, Ink and Elysium. Press Set up once per network. A small gas key derived from your words pays the fees and can't move your funds.</p></details>
-      <details><summary>What does an EVM transaction cost?</summary><p>About 170,000 to 200,000 gas for a send. On Base, Arbitrum, Robinhood Chain, Ink and Elysium (paid in HYPE) that is usually a cent or less; on Ethereum it depends on the gas price. Set up on a network costs a few transactions once.</p></details>
-      <details><summary>What is a multisig?</summary><p>A shared vault that moves funds only after several opeq wallets approve, for example 2 of 3. Each owner shares their owner ID (Solana) or account address (EVM), one owner creates the vault, any owner proposes a payment, and it runs once enough owners approve. Each approval is a one-time hash-based signature from that owner's own wallet. It is optional, in the Multisig tab, on Solana and all six EVM networks.</p></details>
+      <details><summary>How does opeq work on EVM networks?</summary><p>Every EVM address you know is an ECDSA key that a quantum computer could break once its public key is seen. opeq gives you a smart-contract account instead. It holds your funds and moves them only after it checks a hash-based signature, the same scheme as on Solana, built on keccak256. The account has the same address on Ethereum, Base, Arbitrum, Robinhood Chain, Ink, BNB Chain and Elysium. Press Set up once per network. A small gas key derived from your words pays the fees and can't move your funds.</p></details>
+      <details><summary>What does an EVM transaction cost?</summary><p>About 170,000 to 200,000 gas for a send. On Base, Arbitrum, Robinhood Chain, Ink, BNB Chain and Elysium (paid in HYPE) that is usually a cent or less; on Ethereum it depends on the gas price. Set up on a network costs a few transactions once.</p></details>
+      <details><summary>What is a multisig?</summary><p>A shared vault that moves funds only after several opeq wallets approve, for example 2 of 3. Each owner shares their owner ID (Solana) or account address (EVM), one owner creates the vault, any owner proposes a payment, and it runs once enough owners approve. Each approval is a one-time hash-based signature from that owner's own wallet. It is optional, in the Multisig tab, on Solana and all seven EVM networks.</p></details>
       <details><summary>Can I move funds between Solana and EVM?</summary><p>Yes, with the Bridge tab on Solana and on each EVM network. It moves SOL, ETH and USDC (ETH and USDC both ways on Ink; ETH only on Robinhood Chain; on Elysium, HYPE comes in from any network and USDC goes both ways), always to your own opeq address on the other network, through Relay. The wallet checks Relay's order before you sign. The deposit carries your quantum-resistant signature; Relay's delivery on the other side does not, so you rely on Relay for the few seconds until it arrives. OPEQ takes no fee.</p></details>
       <details><summary>Can I swap on EVM networks?</summary><p>Yes, on Ethereum, Base, Arbitrum and Robinhood Chain, with the Swap tab, through Uniswap. The pinned stablecoin is USDC, and USDG on Robinhood Chain. The wallet gets the price from Uniswap's own contracts on both network sources, builds the swap itself, and test-runs it as your account before you sign. The tokens come straight back to your account, and if Uniswap would pay out less than the minimum you accepted, the whole swap is undone. OPEQ takes no fee.</p></details>
       <details><summary>Can websites connect to opeq?</summary><p>No, on purpose. opeq signs only transactions you build inside the wallet. No site can ask it for a signature, so wallet drainers and fake approval requests can't reach it. Type your 24 words only into the OPEQ Chrome extension or the OPEQ USB app.</p></details>

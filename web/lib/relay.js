@@ -24,7 +24,7 @@ const SEL = {
   approve: sel("approve(address,uint256)"),
 };
 
-export const NAMES = { 1: "ethereum", 8453: "base", 42161: "arbitrum", 4663: "robinhood", 57073: "ink", 99901: "elysium", [SOLANA_ID]: "solana" };
+export const NAMES = { 1: "ethereum", 8453: "base", 42161: "arbitrum", 4663: "robinhood", 57073: "ink", 56: "bnb", 99901: "elysium", [SOLANA_ID]: "solana" };
 const ZERO = "0x0000000000000000000000000000000000000000";
 export const ASSETS = {
   [SOLANA_ID]: {
@@ -36,6 +36,7 @@ export const ASSETS = {
   42161: { native: { symbol: "ETH", decimals: 18, address: ZERO }, usdc: { symbol: "USDC", decimals: 6, address: "0xaf88d065e77c8cc2239327c5edb3a432268e5831" } },
   4663: { native: { symbol: "ETH", decimals: 18, address: ZERO } },
   57073: { native: { symbol: "ETH", decimals: 18, address: ZERO }, usdc: { symbol: "USDC", decimals: 6, address: "0x2d270e6886d130d724215a266106e6832161eaed" } },
+  56: { native: { symbol: "BNB", decimals: 18, address: ZERO }, usdc: { symbol: "USDC", decimals: 18, address: "0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d" } },
   99901: { native: { symbol: "HYPE", decimals: 18, address: ZERO, inOnly: true }, usdc: { symbol: "USDC", decimals: 6, address: "0xb47c4c8f73f009cc0c0d3f92b388d13e293f0b65" } },
 };
 
@@ -139,9 +140,10 @@ export function check(q, req, nowS) {
   if (!sameAddress(to, pay.currency, req.destinationCurrency)) bad("pays a different asset");
   const expected = big(pay.expectedAmount), min = big(pay.minimumAmount);
   if (expected <= 0n || min <= 0n || min > expected) bad("bad output amounts");
-  const sameAsset = (sameAddress(from, req.originCurrency, ASSETS[from].usdc && ASSETS[from].usdc.address) && sameAddress(to, req.destinationCurrency, ASSETS[to].usdc && ASSETS[to].usdc.address))
-    || (ETH_CHAINS.has(from) && ETH_CHAINS.has(to) && req.originCurrency === ZERO && req.destinationCurrency === ZERO);
-  if (sameAsset && expected * 10000n < amount * (10000n - SAME_ASSET_LOSS_BPS)) bad("the bridge would keep more than 10% of the amount as fees");
+  const usdcPair = sameAddress(from, req.originCurrency, ASSETS[from].usdc && ASSETS[from].usdc.address) && sameAddress(to, req.destinationCurrency, ASSETS[to].usdc && ASSETS[to].usdc.address);
+  const sameAsset = usdcPair || (ETH_CHAINS.has(from) && ETH_CHAINS.has(to) && req.originCurrency === ZERO && req.destinationCurrency === ZERO);
+  const scale = (v, chain) => v * 10n ** BigInt(18 - ASSETS[chain][usdcPair ? "usdc" : "native"].decimals);
+  if (sameAsset && scale(expected, to) * 10000n < scale(amount, from) * (10000n - SAME_ASSET_LOSS_BPS)) bad("the bridge would keep more than 10% of the amount as fees");
   const slip = BigInt(req.slippageTolerance);
   if (min * 1000000n < expected * (1000000n - slip * 100n - 10n)) bad("the minimum is below your slippage limit");
   if (!Number.isFinite(out.deadline) || out.deadline < nowS + 60) bad("the order expires too soon");

@@ -286,9 +286,10 @@ export class EvmChain {
   }
 
   async fees() {
-    const [block, tip] = await Promise.all([this.rpc.call("eth_getBlockByNumber", ["latest", false]), this.rpc.call("eth_maxPriorityFeePerGas").catch(() => "0x0")]);
+    const [block, tip, gp] = await Promise.all([this.rpc.call("eth_getBlockByNumber", ["latest", false]), this.rpc.call("eth_maxPriorityFeePerGas").catch(() => "0x0"), this.rpc.call("eth_gasPrice").catch(() => "0x0")]);
     const base = BigInt(block.baseFeePerGas || "0x0");
-    const prio = BigInt(tip) > 0n ? BigInt(tip) : 1000000n;
+    const floor = base === 0n && BigInt(gp) > 0n ? BigInt(gp) : 1000000n;
+    const prio = BigInt(tip) > floor ? BigInt(tip) : floor;
     return { maxFeePerGas: base * 2n + prio, maxPriorityFeePerGas: prio, now: Number(block.timestamp) };
   }
 

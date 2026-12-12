@@ -38,7 +38,7 @@ function bar(id, frac) {
 }
 
 const CHAIN_KEY = "opeq:chain";
-const COLORS = { 1: "#627eea", 8453: "#0052ff", 84532: "#0052ff", 42161: "#28a0f0", 421614: "#28a0f0", 4663: "#ccff00", 57073: "#7132f5", 99901: "#97fce4", 11155111: "#627eea" };
+const COLORS = { 1: "#627eea", 8453: "#0052ff", 84532: "#0052ff", 42161: "#28a0f0", 421614: "#28a0f0", 4663: "#ccff00", 57073: "#7132f5", 56: "#f0b90b", 99901: "#97fce4", 11155111: "#627eea" };
 let picked = "sol";
 function net() { return NETS.find((n) => String(n.chainId) === picked) || NETS[0]; }
 const evmOn = () => picked !== "sol" && picked !== "btc";
@@ -114,7 +114,7 @@ let swapPaint = null;
 
 export function notReady(a) {
   if (a.ready) return "";
-  return `Your OPEQ account on ${a.name} is not set up yet. The funds arrive anyway, but you can only move them after Set up there, and Set up is paid from that network's gas key (${a.feeAddress}), which this bridge does not fund${a.feeBal === 0n ? " and which is empty right now" : ""}. Send a little ETH on ${a.name} to that gas key first.`;
+  return `Your OPEQ account on ${a.name} is not set up yet. The funds arrive anyway, but you can only move them after Set up there, and Set up is paid from that network's gas key (${a.feeAddress}), which this bridge does not fund${a.feeBal === 0n ? " and which is empty right now" : ""}. Send a little ${a.symbol || "of its coin"} on ${a.name} to that gas key first.`;
 }
 
 export async function accountOn(chainId) {
@@ -126,7 +126,7 @@ export async function accountOn(chainId) {
   try {
     await c.loadIdentity(null);
     const st = await c.status().catch(() => null);
-    return { address: c.account, ready: !!st && st.state === "ready", feeAddress: c.feeAddress, feeBal: st ? st.feeBal : null, name: n.name };
+    return { address: c.account, ready: !!st && st.state === "ready", feeAddress: c.feeAddress, feeBal: st ? st.feeBal : null, name: n.name, symbol: n.symbol };
   } finally { c.master.fill(0); c.fee = 0n; }
 }
 

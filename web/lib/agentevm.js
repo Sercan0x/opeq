@@ -140,6 +140,7 @@ export async function pullFromOwner({ rpc, chainId, agent, token, owner, value, 
   if (!block || !block.baseFeePerGas) throw new Error("the RPC did not report a base fee");
   let prio = 1000000n;
   try { const p = BigInt(await rpc.call("eth_maxPriorityFeePerGas", [])); if (p > prio) prio = p; } catch {}
+  if (!BigInt(block.baseFeePerGas)) { try { const g = BigInt(await rpc.call("eth_gasPrice", [])); if (g > prio) prio = g; } catch {} }
   if (prio > MAX_PRIO) prio = MAX_PRIO;
   const base = BigInt(block.baseFeePerGas);
   if (base > 500n * 10n ** 9n) throw new Error("the network fee reported by the RPC is too high to pull safely");

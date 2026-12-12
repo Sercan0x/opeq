@@ -1,6 +1,6 @@
 # @opeqlabs/sdk
 
-Quantum-resistant accounts for Solana, Ethereum, Base, Arbitrum, Robinhood Chain, Ink and Elysium, x402 payments for AI agents under a spending limit the token contract enforces, and Bitcoin with hidden keys, private sending, a quantum tripwire, ownership seals and the quantum vault, which locks bitcoin behind hash puzzles instead of a key.
+Quantum-resistant accounts for Solana, Ethereum, Base, Arbitrum, Robinhood Chain, Ink, BNB Chain and Elysium, x402 payments for AI agents under a spending limit the token contract enforces, and Bitcoin with hidden keys, private sending, a quantum tripwire, ownership seals and the quantum vault, which locks bitcoin behind hash puzzles instead of a key.
 
 An OPEQ account is controlled by hash-based one-time keys (WOTS+ in a Merkle tree of 1024 keys) instead of an elliptic-curve key. A quantum computer that breaks Ed25519 or secp256k1 does not break it. This SDK lets you create those accounts, sign with them and verify their signatures from your own code.
 
