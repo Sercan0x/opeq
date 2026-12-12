@@ -314,6 +314,8 @@ Built from 1 December 2026 for the CoinGecko x Superteam Long Tail hackathon, as
 |---|---|---|---|
 | <img src="assets/token-check-home.png" width="200" alt="OPEQ home screen with the SOL balance and its dollar value from CoinGecko"> | <img src="assets/token-check-safe.png" width="200" alt="Green token check for BONK"> | <img src="assets/token-check-risky.png" width="200" alt="Red token check for a fake MONERO token"> | <img src="assets/token-check-review.png" width="200" alt="Swap review showing the market value of both sides"> |
 
+Demo video (1:51): https://x.com/Sercan0x/status/2131813854476652766
+
 **How CoinGecko API is used**
 
 The API key never reaches the browser. `rpc/worker.js` (the Cloudflare worker behind `rpc.opeq.io`) holds it as a secret and serves two routes to the wallet:
