@@ -862,7 +862,7 @@ async function paintCheck(from, to, amount, fromDec, out, toDec, toProg) {
   box.textContent = "";
   box.className = `tcheck ${level}`;
   const h = document.createElement("h4");
-  h.textContent = to === SOL_MINT ? "Price check" : `Token check for ${symOf(to)}: ${PX.headline({ level }).toLowerCase()}`;
+  h.append(el("span", "tc-badge", PX.badge(level)), to === SOL_MINT ? "Price check" : `Token check: ${symOf(to)}`);
   const ul = document.createElement("ul");
   for (const l of lines) { const li = document.createElement("li"); li.className = l.level; li.textContent = l.text; ul.append(li); }
   const foot = document.createElement("p"); foot.className = "tc-foot"; if (to !== SOL_MINT) foot.append(`${PX.CHECK_CREDIT} `);

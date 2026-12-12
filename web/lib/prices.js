@@ -128,6 +128,10 @@ export function verdict(c, now = Date.now(), { listed = false, token2022 = false
   return { level, lines };
 }
 
+export function badge(level) {
+  return level === "danger" ? "Risky" : level === "caution" ? "Be careful" : "Safe so far";
+}
+
 export function headline(v) {
   return v.level === "danger" ? "Risky: read before you buy" : v.level === "caution" ? "Some things to know" : "No red flags found";
 }

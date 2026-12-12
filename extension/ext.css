@@ -250,16 +250,21 @@ body[data-mode="popup"] #e-dock .card { padding: 4px 14px 14px; }
 .toks .px-credit { margin: 8px 2px 0; font-size: 11px; color: var(--muted); }
 .toks .px-credit a, .jx-note a, .tcheck a { color: var(--muted); text-decoration: underline; }
 .tcheck { margin: 12px 0 4px; padding: 12px 14px; border-radius: 12px; border: 1px solid #22314a; background: #0b121b; font-size: 12.5px; line-height: 1.45; }
-.tcheck.danger { border-color: rgba(255, 122, 110, 0.55); }
-.tcheck.caution { border-color: rgba(255, 201, 74, 0.45); }
-.tcheck.ok { border-color: rgba(58, 208, 255, 0.35); }
-.tcheck h4 { margin: 0 0 8px; font: 600 13px var(--sans); color: #fff; }
+.tcheck.danger { border-color: #ff6b5e; border-left: 5px solid #ff6b5e; background: rgba(255, 107, 94, 0.09); }
+.tcheck.caution { border-color: #ffc94a; border-left: 5px solid #ffc94a; background: rgba(255, 201, 74, 0.08); }
+.tcheck.ok { border-color: #3ddc97; border-left: 5px solid #3ddc97; background: rgba(61, 220, 151, 0.08); }
+.tcheck h4 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 10px; font: 600 13px var(--sans); color: #fff; }
+.tcheck .tc-badge { padding: 2px 9px; border-radius: 999px; font: 700 11px var(--sans); letter-spacing: 0.02em; color: #071018; }
+.tcheck.ok .tc-badge { background: #3ddc97; }
+.tcheck.caution .tc-badge { background: #ffc94a; }
+.tcheck.danger .tc-badge { background: #ff6b5e; }
 .tcheck ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
 .tcheck li { position: relative; padding-left: 16px; color: var(--text-2); }
 .tcheck li::before { content: ""; position: absolute; left: 2px; top: 0.5em; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
-.tcheck li.ok::before { background: var(--ice); }
+.tcheck li.ok::before { background: #3ddc97; }
 .tcheck li.caution::before { background: var(--gold); }
-.tcheck li.danger::before { background: #ff7a6e; }
+.tcheck li.danger::before { background: #ff6b5e; }
 .tcheck .tc-foot { margin: 8px 0 0; font-size: 11px; color: var(--muted); }
 .hval { text-align: right; }
 .hval small { display: block; margin-top: 2px; font-family: var(--sans); font-size: 11px; color: var(--muted); }
+.tcheck li { margin: 0; }
