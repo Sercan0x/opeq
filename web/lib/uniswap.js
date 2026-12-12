@@ -9,7 +9,7 @@ const sel = (sig) => keccak256(enc.encode(sig)).slice(0, 4);
 export const ETH = "eth";
 export const FEES = [100, 500, 3000, 10000];
 export const MAX_SLIPPAGE_BPS = 300;
-export const DEADLINE_S = { 1: 300, 8453: 600, 42161: 600, 4663: 600 };
+export const DEADLINE_S = { 1: 300, 8453: 600, 42161: 600, 4663: 600, 56: 300, 99901: 600 };
 export const AGREE_BPS = 50n;
 export const SIM_CODE = "0x608080604052600436101561001c575b50361561001a575f80fd5b005b5f3560e01c908163150b7a021461013c575063153291ab1461003e575f61000f565b346101385760407ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffc3601126101385760043567ffffffffffffffff811161013857366023820112156101385780600401359067ffffffffffffffff8211610138573660248360051b830101116101385760207fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe06100eb60e093601f9560246100e4610204565b9201610399565b926040999597949992919251998a98151589528589015260408801526060870152608086015260c060a086015280519182918260c0880152018686015e5f85828601015201168101030190f35b5f80fd5b346101385760807ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffc360112610138576101736101e1565b5061017c610204565b5060643567ffffffffffffffff8111610138573660238201121561013857806004013567ffffffffffffffff8111610138573691016024011161013857807f150b7a020000000000000000000000000000000000000000000000000000000060209252f35b6004359073ffffffffffffffffffffffffffffffffffffffff8216820361013857565b6024359073ffffffffffffffffffffffffffffffffffffffff8216820361013857565b91908110156102675760051b810135907fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffa181360301821215610138570190565b7f4e487b71000000000000000000000000000000000000000000000000000000005f52603260045260245ffd5b90601f7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe0910116810190811067ffffffffffffffff8211176102d557604052565b7f4e487b71000000000000000000000000000000000000000000000000000000005f52604160045260245ffd5b3d1561035a573d9067ffffffffffffffff82116102d5576040519161034f60207fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe0601f8401160184610294565b82523d5f602084013e565b606090565b9190820391821161036c57565b7f4e487b71000000000000000000000000000000000000000000000000000000005f52601160045260245ffd5b91905f926060906103a9846104b5565b925a915f5b8281106103d2575050506103c66103cc915a9061035f565b936104b5565b90600195565b6103dd818484610227565b3573ffffffffffffffffffffffffffffffffffffffff81168103610138576020610408838686610227565b013590610416838686610227565b6040810135907fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe18136030182121561013857019081359167ffffffffffffffff831161013857602001918036038313610138575f938493826040519384928337810185815203925af1610487610302565b901561049657506001016103ae565b97509794955050506104aa91505a9061035f565b5f9493909291829190565b73ffffffffffffffffffffffffffffffffffffffff811615610551575f809160405160208101907f70a0823100000000000000000000000000000000000000000000000000000000825230602482015260248152610514604482610294565b51915afa610520610302565b9080610545575b1561054057602081805181010312610138576020015190565b505f90565b50602081511015610527565b50479056fea264697066735822122090ba1ee3a4fda7ca835ea57e08eee968d479db9a2942655c1d6bf4599243459164736f6c63430008210033";
 export const ADDRESS_THIS = "0x0000000000000000000000000000000000000002";
@@ -34,6 +34,16 @@ export const UNI = {
     router: "0xcaf681a66d020601342297493863e78c959e5cb2", routerHash: "0x6f36c378e272c6324c48f045182bcb54bd8ad654cf9ebd42e8893d52c4cb25dc",
     quoter: "0x33e885ed0ec9bf04ecfb19341582aadcb4c8a9e7", quoterHash: "0x3db0868d945e9304c9bc6a8b2181948109ea617647142f3c4083e14393496a28",
     weth: "0x0bd7d308f8e1639fab988df18a8011f41eacad73", stable: "0x5fc5360d0400a0fd4f2af552add042d716f1d168", stableSymbol: "USDG",
+  },
+  56: {
+    router: "0xb971ef87ede563556b2ed4b1c0b0019111dd85d2", routerHash: "0xb5d42e79aedc88b789afbba7720e705afc985a56083c52f1ac66d094f31ef76b",
+    quoter: "0x78d78e420da98ad378d7799be8f4af69033eb077", quoterHash: "0xb6652d71ca265e7b2b5f066661fec38c8c22eb9a9c17b8a5c0fae62ec401bc55",
+    weth: "0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c", stable: "0x55d398326f99059ff775485246999027b3197955", stableSymbol: "USDT",
+  },
+  99901: {
+    router: "0x2d01411773c8c24805306e89a41f7855c3c4fe65", routerHash: "0x11a8f287a13d975e5db6a57eefaf00d8af7aa8a40e5580ecd1a009f51b253b40",
+    quoter: "0x204faca1764b154221e35c0d20abb3c525710498", quoterHash: "0x62cbc712520813d0b24335d9a7b33fafccb55ae1aebff40794a3c1e55d99b9a9",
+    weth: "0xba876237b0f021a6c6d852d6c26e107997cc5e81", stable: "0xb47c4c8f73f009cc0c0d3f92b388d13e293f0b65", stableSymbol: "USDC",
   },
 };
 
@@ -98,12 +108,27 @@ function firstWord(hex) {
   return BigInt(hex.slice(0, 66));
 }
 
-export async function quoteAll(chainId, tokenIn, tokenOut, amountIn, call) {
+export const QUOTE_PARALLEL = 4;
+const reverted = (e) => !!e && (e.data !== undefined && e.data !== null || /revert|vm exception|invalid opcode|bad quote/i.test(String(e.message || "")));
+
+export async function quoteAll(chainId, tokenIn, tokenOut, amountIn, call, { pause = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
   if (typeof amountIn !== "bigint" || amountIn <= 0n) throw new Error("enter an amount above zero");
   const c = cfg(chainId);
-  return await Promise.all(routes(chainId, tokenIn, tokenOut).map(async (route) => {
-    try { const out = firstWord(await call(c.quoter, quoteData(route, amountIn))); return { route, out: out > 0n ? out : null }; } catch { return { route, out: null }; }
-  }));
+  const list = routes(chainId, tokenIn, tokenOut);
+  const one = async (route) => {
+    for (let t = 0; ; t++) {
+      try { const out = firstWord(await call(c.quoter, quoteData(route, amountIn))); return { route, out: out > 0n ? out : null }; }
+      catch (e) {
+        if (reverted(e)) return { route, out: null };
+        if (t >= 2) throw new Error("a network source did not answer every Uniswap price request; try again in a moment. Nothing was signed");
+        await pause(400 * (t + 1));
+      }
+    }
+  };
+  const out = new Array(list.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(QUOTE_PARALLEL, list.length) }, async () => { while (next < list.length) { const i = next++; out[i] = await one(list[i]); } }));
+  return out;
 }
 
 export class Disagree extends Error {}

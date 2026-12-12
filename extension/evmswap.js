@@ -1,4 +1,5 @@
 import * as U from "./lib/uniswap.js";
+import { ASSETS as BRIDGED } from "./lib/relay.js";
 import { bytesToHex } from "./lib/evmtx.js";
 import { formatUnits as fu, EXEC_GAS } from "./lib/evmwallet.js";
 import { balRow, held } from "./balrow.js";
@@ -6,7 +7,8 @@ import { balRow, held } from "./balrow.js";
 const formatUnits = (v, d) => fu(v, d, Math.min(d, 8));
 
 const FRESH_S = 60;
-const LOOKS_PINNED = ["ETH", "WETH", "USDC", "USDG", "USDT", "DAI", "WBTC"];
+const LOOKS_PINNED = ["ETH", "WETH", "USDC", "USDG", "USDT", "DAI", "WBTC", "BNB", "WBNB", "HYPE", "WHYPE"];
+const PUBLIC_MEMPOOL = { 1: "Ethereum", 56: "BNB Chain" };
 
 function amountOf(text, decimals) {
   const t = String(text).trim();
@@ -65,7 +67,7 @@ export function initEvmSwap(ctx) {
       $("es-none").textContent = `There is no token to swap ${c.chain.symbol} for on ${c.chain.name} yet. Add a token's contract under Tokens, Add a token, and it shows up here.`;
       return;
     }
-    if (!$("es-slip").dataset.touched) $("es-slip").value = c.id === 1 ? "50" : "100";
+    if (!$("es-slip").dataset.touched) $("es-slip").value = PUBLIC_MEMPOOL[c.id] ? "50" : "100";
     fill($("es-in"), items, U.ETH);
     fill($("es-out"), items, items[1][0]);
     if ($("es-in").value === $("es-out").value) $("es-out").value = items.find(([v]) => v !== $("es-in").value)[0];
@@ -124,7 +126,7 @@ export function initEvmSwap(ctx) {
     const tin = $("es-in").value, tout = $("es-out").value;
     if (tin === tout) throw new Error("pick two different tokens");
     const cfg = U.UNI[c.id];
-    if ((tin === U.ETH && tout === cfg.weth) || (tout === U.ETH && tin === cfg.weth)) throw new Error("ETH and WETH are the same coin; wrapping and unwrapping is not a swap");
+    if ((tin === U.ETH && tout === cfg.weth) || (tout === U.ETH && tin === cfg.weth)) throw new Error(`${c.chain.symbol} and W${c.chain.symbol} are the same coin; wrapping and unwrapping is not a swap`);
     const [a, b] = await Promise.all([info(c, tin), info(c, tout)]);
     const amount = amountOf($("es-amt").value, a.decimals);
     if (a.balance === null || a.balance < amount) throw new Error(`not enough ${a.symbol}: the account holds ${a.balance === null ? "an unknown amount" : formatUnits(a.balance, a.decimals)}`);
@@ -142,13 +144,15 @@ export function initEvmSwap(ctx) {
       if (test.got * 10000n > best.out * (10000n + U.AGREE_BPS)) throw new Error("the test run delivers clearly more than both network sources quoted, so one of them may be lowering the price. Nothing was signed");
       const refIn = amount / 1000n;
       if (refIn > 0n) {
-        try { const r = await U.quoteAll(c.id, tin, tout, refIn, caller(c.rpc, priced.block)); const hit = r.find((x) => x.route === best.route || JSON.stringify(x.route) === JSON.stringify(best.route)); impact = hit && hit.out ? U.impactBps(best.out, amount, hit.out, refIn) : null; } catch { impact = null; }
+        for (let t = 0; t < 2 && impact === null; t++) {
+          try { const r = await U.quoteAll(c.id, tin, tout, refIn, caller(c.rpc, priced.block)); const hit = r.find((x) => x.route === best.route || JSON.stringify(x.route) === JSON.stringify(best.route)); impact = hit && hit.out ? U.impactBps(best.out, amount, hit.out, refIn) : null; } catch { impact = null; }
+        }
       }
     } finally { $("es-st").textContent = ""; }
     const quotedAt = Date.now();
     const inner = (test.gas * 13n) / 10n + 30000n;
     const top = await c.topupPlan(tin === U.ETH ? amount : 0n);
-    const sym = (t) => t === cfg.weth ? (tin === U.ETH || tout === U.ETH ? c.chain.symbol : "WETH") : t === tin ? (a.pinned ? a.symbol : `${a.symbol} (added)`) : t === tout ? (b.pinned ? b.symbol : `${b.symbol} (added)`) : `${t.slice(0, 6)}…`;
+    const sym = (t) => t === cfg.weth ? (tin === U.ETH || tout === U.ETH ? c.chain.symbol : `W${c.chain.symbol}`) : t === tin ? (a.pinned ? a.symbol : `${a.symbol} (added)`) : t === tout ? (b.pinned ? b.symbol : `${b.symbol} (added)`) : `${t.slice(0, 6)}…`;
     const rows = [
       ["You pay", `${formatUnits(amount, a.decimals)} ${a.symbol}`],
       ["You receive, about", `${formatUnits(best.out, b.decimals)} ${b.symbol}`],
@@ -164,10 +168,13 @@ export function initEvmSwap(ctx) {
     ];
     if (impact !== null && impact >= 1500n) notes.push({ text: `This swap moves the pool's price by ${(Number(impact) / 100).toFixed(1)}%: the pool is too small for this amount and you would lose a large part of the value. Swap a much smaller amount.`, warn: true });
     else if (impact !== null && impact >= 300n) notes.push({ text: `This swap moves the pool's price by ${(Number(impact) / 100).toFixed(1)}%, so you get a noticeably worse rate than the market. Consider a smaller amount.`, warn: true });
-    if (c.id === 1) notes.push({ text: "On Ethereum, swaps are visible in the public mempool before they land, and bots can push the price toward your minimum. A small price limit keeps that cost small." });
+    if (impact === null) notes.push({ text: "The wallet could not measure how much this swap moves the pool's price. On a small pool a large amount can get a much worse rate than the market; compare the amount you receive with the market price before you swap.", warn: true });
+    if (PUBLIC_MEMPOOL[c.id]) notes.push({ text: `On ${PUBLIC_MEMPOOL[c.id]}, swaps are visible in the public mempool before they land, and bots can push the price toward your minimum. A small price limit keeps that cost small.` });
     if (tin !== U.ETH) notes.push({ text: `This lets Uniswap's router take exactly ${formatUnits(amount, a.decimals)} ${a.symbol} for this swap and sets that permission back to zero in the same transaction.` });
     for (const t of [a, b]) if (!t.pinned) {
-      if (LOOKS_PINNED.includes(t.symbol.toUpperCase()) || t.symbol.toUpperCase() === c.chain.symbol.toUpperCase()) notes.push({ text: `This token calls itself ${t.symbol} but it is not the ${t.symbol} this wallet knows. Anyone can create a token with any name. Do not swap unless you are sure of the contract address.`, warn: true });
+      const bridged = BRIDGED[c.id] && BRIDGED[c.id].usdc && BRIDGED[c.id].usdc.address === t.address.toLowerCase();
+      if (bridged) notes.push({ text: `${t.symbol} at this address is the USDC the bridge uses on ${c.chain.name}. Swaps with it go through whatever Uniswap pool it has, which can be small.` });
+      else if (LOOKS_PINNED.includes(t.symbol.toUpperCase()) || t.symbol.toUpperCase() === c.chain.symbol.toUpperCase()) notes.push({ text: `This token calls itself ${t.symbol} but it is not the ${t.symbol} this wallet knows. Anyone can create a token with any name. Do not swap unless you are sure of the contract address.`, warn: true });
       else notes.push({ text: `${t.symbol} is a token you added. Anyone can create a token with any name, and some tokens take a fee on every transfer, behave differently on chain than in the test run, or can't be sold later; with those you can receive less than the minimum shown. Check the contract address.`, warn: true });
     }
     if (top) notes.push({ text: `Your gas key is running low, so this transaction also moves ${formatUnits(top, 18)} ${c.chain.symbol} from your account to it for future network fees.` });
