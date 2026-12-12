@@ -817,6 +817,7 @@ function showBalance() {
 }
 
 function quoteView(out, min, route) {
+  if ($("j-go")) $("j-go").disabled = !(out && out !== "0");
   const from = $("j-from").value, b = from ? balanceOf(from) : null;
   try { if (b && $("j-amt").value.trim() && T.parseAmount($("j-amt").value, b.decimals) > b.amount) min = `More than your balance. ${min}`; } catch {}
   $("j-out").textContent = out;
