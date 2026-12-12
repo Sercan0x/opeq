@@ -82,8 +82,11 @@ function age(createdAt, now) {
   return Number.isFinite(t) ? now - t : null;
 }
 
-export function verdict(c, now = Date.now(), { listed = false, token2022 = false } = {}) {
+export function verdict(c, now = Date.now(), { listed = false, token2022 = false, chain = null } = {}) {
   const lines = [];
+  const worst = (a, b) => (a === "yes" || b === "yes" ? "yes" : b === "no" || a === "no" ? "no" : "unknown");
+  if (c && chain) c = { ...c, mintAuthority: worst(c.mintAuthority, chain.mintAuthority), freezeAuthority: worst(c.freezeAuthority, chain.freezeAuthority) };
+  if (chain) token2022 = chain.token2022;
   const add = (level, text) => lines.push({ level, text });
   if (!c || c.traded === false) {
     add("danger", "There is no reliable market price for this token, so you may not be able to sell it for anything. Only buy it if you got the address from the project itself.");
@@ -120,8 +123,11 @@ export function verdict(c, now = Date.now(), { listed = false, token2022 = false
   const trades = (c.buys24h || 0) + (c.sells24h || 0);
   if (trades >= 20 && c.sells24h > c.buys24h * 1.5) add("caution", `More people sold than bought in the last day (${c.sells24h.toLocaleString("en-US")} sales, ${c.buys24h.toLocaleString("en-US")} buys).`);
   else if (trades < 20 && !listed) add("caution", "Almost nobody traded it in the last day.");
-  if (c.mintAuthority === "no" && c.freezeAuthority === "no") add("ok", "Nobody can make more of it or freeze your tokens.");
-  if (token2022) add("caution", "This is a Token-2022 token. CoinGecko does not check its extra features; the wallet checks them on chain when you review the swap.");
+  if (c.mintAuthority === "no" && c.freezeAuthority === "no" && !(chain && chain.pausable)) add("ok", "Nobody can make more of it or freeze your tokens.");
+  if (token2022 && chain) {
+    if (!chain.risks.length) add("ok", "It is a Token-2022 token with none of the risky extras: no transfer fee, no transfer hook, no permanent delegate.");
+    for (const r of chain.risks) add(listed && r.level === "danger" ? "caution" : r.level, r.text);
+  } else if (token2022) add("caution", "This is a Token-2022 token. CoinGecko does not check its extra features; the wallet checks them on chain when you review the swap.");
   const complete = listed || (c.known && c.mintAuthority === "no" && c.freezeAuthority === "no" && typeof c.top10 === "number" && !!liq && a !== null);
   let level = lines.some((l) => l.level === "danger") ? "danger" : lines.some((l) => l.level === "caution") ? "caution" : "ok";
   if (level === "ok" && !complete) level = "caution";

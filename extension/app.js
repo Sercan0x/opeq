@@ -840,6 +840,15 @@ async function marketGap(from, to, amount, fromDec, out, toDec, fresh = false) {
 }
 
 const isToken22 = (prog) => !!prog && prog.join(",") === T.TOKEN22.join(",");
+const factsMemo = new Map();
+async function chainFacts(mint, prog, fresh = false) {
+  const key = `${rpc.url}|${mint}`, h = factsMemo.get(key);
+  if (!fresh && h && Date.now() - h.at < 60000) return h.f;
+  const acc = await rpc.account(pubkey(mint));
+  const f = acc ? T.mintFacts(acc.data, isToken22(prog)) : null;
+  factsMemo.set(key, { f, at: Date.now() });
+  return f;
+}
 const listedMint = (mint) => PX.STABLES.has(mint);
 
 let checkSeq = 0;
@@ -850,11 +859,11 @@ async function paintCheck(from, to, amount, fromDec, out, toDec, toProg) {
   if (!PRICE_BASE) { box.classList.add("hidden"); return; }
   box.className = "tcheck"; box.textContent = ""; box.append(el("h4", "", to === SOL_MINT ? "Checking the price…" : `Checking ${symOf(to)}…`));
   let gap = null, c = null;
-  const [g, ck] = await Promise.allSettled([out === null ? Promise.resolve(null) : marketGap(from, to, amount, fromDec, out, toDec), to === SOL_MINT ? Promise.resolve(null) : checkToken(to)]);
+  const [g, ck, cf] = await Promise.allSettled([out === null ? Promise.resolve(null) : marketGap(from, to, amount, fromDec, out, toDec), to === SOL_MINT ? Promise.resolve(null) : checkToken(to), to === SOL_MINT || !toProg ? Promise.resolve(null) : chainFacts(to, toProg)]);
   if (seq !== checkSeq) return;
   if (g.status === "fulfilled") gap = g.value;
   if (ck.status === "fulfilled") c = ck.value;
-  const v = c ? PX.verdict(c, Date.now(), { listed: listedMint(to), token2022: isToken22(toProg) }) : null;
+  const v = c ? PX.verdict(c, Date.now(), { listed: listedMint(to), token2022: isToken22(toProg), chain: cf.status === "fulfilled" ? cf.value : null }) : null;
   const lines = [];
   if (gap) lines.push({ level: gap.level === "refuse" ? "danger" : gap.level === "unknown" ? "caution" : gap.level, text: gap.text });
   if (v) lines.push(...v.lines);
@@ -1362,9 +1371,9 @@ function initWallet() {
       const route = plan.via ? `${symOf(from)} to SOL to ${symOf(to)}` : J.labels(first.q).join(", ");
       let gap = null, tc = null;
       if (PRICE_BASE) {
-        const [g, ck] = await Promise.allSettled([marketGap(from, to, amount, fi.decimals, plan.min, ti.decimals, true), to === SOL_MINT ? Promise.resolve(null) : checkToken(to)]);
+        const [g, ck, cf] = await Promise.allSettled([marketGap(from, to, amount, fi.decimals, plan.min, ti.decimals, true), to === SOL_MINT ? Promise.resolve(null) : checkToken(to), to === SOL_MINT ? Promise.resolve(null) : chainFacts(to, ti.prog, true)]);
         gap = g.status === "fulfilled" ? g.value : PX.gapNote(null, null);
-        tc = ck.status === "fulfilled" && ck.value ? PX.verdict(ck.value, Date.now(), { listed: listedMint(to), token2022: isToken22(ti.prog) }) : null;
+        tc = ck.status === "fulfilled" && ck.value ? PX.verdict(ck.value, Date.now(), { listed: listedMint(to), token2022: isToken22(ti.prog), chain: cf.status === "fulfilled" ? cf.value : null }) : null;
         if (gap.level === "refuse" && priceSource([from, to]) === "CoinGecko") throw new Error(`${gap.text} Nothing was signed`);
         if (gap.level === "refuse") gap = { ...gap, level: "danger", text: gap.text.replace("so the wallet will not sign this swap", "so check the amount before you swap") };
       }

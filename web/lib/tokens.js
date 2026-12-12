@@ -85,6 +85,36 @@ export function mintExtensions(data) {
 
 const nonzero = (b) => b.some((x) => x !== 0);
 
+export function mintFacts(data, token2022) {
+  if (!data || data.length < 82) return null;
+  const out = { mintAuthority: data[0] === 1 ? "yes" : "no", freezeAuthority: data[46] === 1 ? "yes" : "no", token2022: !!token2022, risks: [] };
+  if (!token2022) return out;
+  const ext = new Map();
+  if (data.length > 166 && data[165] === 1) {
+    for (let i = 166; i + 4 <= data.length;) {
+      const type = data[i] | (data[i + 1] << 8), len = data[i + 2] | (data[i + 3] << 8);
+      if (type === 0 || i + 4 + len > data.length) break;
+      if (!ext.has(type)) ext.set(type, data.slice(i + 4, i + 4 + len));
+      i += 4 + len;
+    }
+  }
+  const add = (level, text) => out.risks.push({ level, text });
+  const hook = ext.get(14);
+  if (hook && (hook.length < 64 || nonzero(hook.slice(32, 64)))) add("danger", "It runs extra program code on every transfer (a transfer hook), which can block or change transfers.");
+  else if (hook && nonzero(hook.slice(0, 32))) add("caution", "Its issuer can add program code to every transfer later, which could stop you from selling.");
+  if (ext.has(9)) add("danger", "It cannot be transferred at all.");
+  const pause = ext.get(26);
+  if (pause && pause.length > 32 && pause[32] === 1) add("danger", "Its issuer has paused all transfers right now.");
+  else if (pause && nonzero(pause.slice(0, 32))) { add("danger", "Its issuer can pause all transfers at any time, which works like freezing everyone's tokens."); out.pausable = true; }
+  const fee = ext.get(1);
+  if (fee && (fee.length < 108 || nonzero(fee.slice(88, 90)) || nonzero(fee.slice(106, 108)))) add("danger", "It takes a fee on every transfer, so you get less than you think when you buy, sell or send it.");
+  else if (fee && nonzero(fee.slice(0, 32))) add("caution", "Its issuer can start charging a fee on every transfer later.");
+  if (ext.has(12) && nonzero(ext.get(12).slice(0, 32))) add("danger", "It has a permanent delegate that can move or burn anyone's balance of it, including yours.");
+  if (ext.has(6) && ext.get(6)[0] === 2) add("caution", "New accounts for it start frozen until its issuer unfreezes them.");
+  if (ext.has(25) || ext.has(10)) add("caution", "Its issuer can scale the balance other wallets display.");
+  return out;
+}
+
 export async function mintWarnings(rpc, mint, tokenProgram) {
   if (tokenProgram.join(",") !== TOKEN22.join(",")) return "";
   const acc = await rpc.account(mint);
