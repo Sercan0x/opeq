@@ -17,7 +17,7 @@ import { BitcoinWallet } from "./bitcoin.js";
 
 installLocks();
 
-export const VERSION = "0.4.1";
+export const VERSION = "0.4.2";
 
 export const NETWORKS = Object.freeze({
   mainnet: Object.freeze({ program: "HL598vrersxS5AUUV6NyzHgpSyK31xAmqMsqUhxzeKm8", genesis: "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d" }),

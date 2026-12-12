@@ -21,7 +21,7 @@ const KIT_KEEP = 24 * 3600 * 1000;
 const RATE_KEY = "opeq:qv-rate";
 const GO_KEY = "opeq:qv-go";
 const DEFAULT_RATE = 3e8;
-let ui = null, btc = null, gpu = null, running = null, stop = false, formOpen = false, rateAt = 0;
+let ui = null, btc = null, gpu = null, running = null, starting = false, stop = false, formOpen = false, rateAt = 0;
 const live = { gpu: "", text: "", pct: 0 };
 
 const readJson = (k, f) => { try { const v = JSON.parse(localStorage.getItem(k) || "null"); return v === null ? f : v; } catch { return f; } };
@@ -39,6 +39,11 @@ const records = () => {
 const saveAll = (list) => { const k = storeKey(); if (k) writeJson(k, list); };
 const idOf = QVa.idOf;
 const byId = (id) => records().find((r) => idOf(r) === id);
+const updateRec = (rec) => { const list = records(); const i = list.findIndex((r) => idOf(r) === idOf(rec)); if (i < 0 || list[i].status !== "solving" || list[i].kit) return false; list[i] = rec; saveAll(list); return true; };
+const hasLocks = () => !!(globalThis.navigator && navigator.locks && navigator.locks.request);
+const withLock = (name, fn, opts = {}) => (hasLocks() ? navigator.locks.request(name, opts, fn) : fn({}));
+const solvingNow = async () => { if (!hasLocks() || !navigator.locks.query) return new Set(); const q = await navigator.locks.query(); return new Set((q.held || []).map((l) => l.name).filter((n) => n.startsWith("opeq-qv-solve:")).map((n) => n.slice(14))); };
+const outpointsOf = (r) => r.steps.map((st, k) => `${r.txid}:${voutOf(r, k)}`);
 const saveRec = (rec) => { const list = records(); const i = list.findIndex((r) => idOf(r) === idOf(rec)); if (i < 0) list.push(rec); else list[i] = rec; saveAll(list); };
 const nextIndex = () => records().filter((r) => !isV3(r.kind)).reduce((n, r) => Math.max(n, r.firstIndex + r.steps.length), 0);
 export const reserved = () => QVa.reservedOutpoints(records());
@@ -228,9 +233,10 @@ async function watchMined() {
       const gone = await wallet.api.outspent(rec.txid, voutOf(rec, k), true).catch(() => false);
       const cur = byId(id);
       if (!cur || sentOf(cur, k) !== sentOf(rec, k)) continue;
-      if (!wasMined) { cur.mined = { ...(cur.mined || {}), [k]: Date.now() }; changed = true; }
-      if (gone) { cur.gone = { ...(cur.gone || {}), [k]: true }; changed = true; }
-      if (changed) saveRec(cur);
+      let upd = false;
+      if (!wasMined) { cur.mined = { ...(cur.mined || {}), [k]: Date.now() }; upd = true; }
+      if (gone) { cur.gone = { ...(cur.gone || {}), [k]: true }; upd = true; }
+      if (upd) { saveRec(cur); changed = true; }
     }
     if (changed) { await persist(); paint(); }
   } catch {} finally { watching = false; }
@@ -295,13 +301,23 @@ async function prepareFlow() {
 }
 
 async function solveLoop(txid) {
-  if (running) throw new Error("another vault is being solved in this tab");
+  if (running || starting) throw new Error("another vault is being solved in this tab");
+  starting = true;
+  try {
+    return await withLock(`opeq-qv-solve:${txid}`, (lock) => {
+      if (!lock) throw new Error("this vault is being solved in another tab or window of this browser");
+      return solveHeld(txid);
+    }, { ifAvailable: true });
+  } finally { starting = false; }
+}
+
+async function solveHeld(txid) {
   const s = ui.session();
   let rec = byId(txid);
   if (!rec || rec.status !== "solving") return;
   await trust(rec, s.master, await btc.ready());
   for (const [k, v] of Object.entries(rec.solved || {})) if (typeof v === "string") rec.solved[k] = await QVa.sealPart(s.master, rec, Number(k), v);
-  saveRec(rec);
+  if (!updateRec(rec)) return;
   const v3 = isV3(rec.kind);
   if (gpu && (gpu instanceof V3Gpu) !== v3) gpu = null;
   if (!gpu) gpu = v3 ? await V3Gpu.create() : await V4Gpu.create();
@@ -329,7 +345,7 @@ async function solveLoop(txid) {
           live.text = `Solving part ${step.k + 1} of ${n}, step ${p.stage + 1} of 4, ${(p.rate / 1e6).toFixed(0)} M tries per second.`;
           const bar = $("bt-qv-bar"); if (bar) bar.style.width = `${live.pct.toFixed(1)}%`;
           say("bt-qv-status", live.text);
-          if (Date.now() - last > (globalThis.OPEQ_USB ? 60000 : 15000)) { last = Date.now(); rec.progress = { ...(rec.progress || {}), [step.k]: p.nonce }; saveRec(rec); }
+          if (Date.now() - last > (globalThis.OPEQ_USB ? 60000 : 15000)) { last = Date.now(); rec.progress = { ...(rec.progress || {}), [step.k]: p.nonce }; if (!updateRec(rec)) stop = true; }
         } : (p) => {
           const tried = start + p.tried;
           const after = n - before - 1;
@@ -339,24 +355,25 @@ async function solveLoop(txid) {
           const bar = $("bt-qv-bar"); if (bar) bar.style.width = `${live.pct.toFixed(1)}%`;
           say("bt-qv-status", live.text);
           if (p.tried > 2e8 && Date.now() - rateAt > 30000) { rateAt = Date.now(); localStorage.setItem(RATE_KEY, String(Math.round(p.rate))); }
-          if (Date.now() - last > (globalThis.OPEQ_USB ? 60000 : 15000)) { last = Date.now(); rec.progress = { ...(rec.progress || {}), [step.k]: tried }; saveRec(rec); }
+          if (Date.now() - last > (globalThis.OPEQ_USB ? 60000 : 15000)) { last = Date.now(); rec.progress = { ...(rec.progress || {}), [step.k]: tried }; if (!updateRec(rec)) stop = true; }
         },
       });
       if (!sol) return;
       const tx = v3 ? Q3.witness(b, sol) : Q4.witness(b, sol);
       QVa.check(rec, s.master, step.k, tx);
       rec = byId(txid);
+      if (!rec || rec.status !== "solving") return;
       await QVa.verifyRecord(s.master, rec);
       rec.solved[step.k] = await QVa.sealPart(s.master, rec, step.k, QVa.hexOf(tx));
       rec.wtx = { ...(rec.wtx || {}), [step.k]: txidOf(tx) };
-      saveRec(rec);
+      if (!updateRec(rec)) return;
       ui.log(`bitcoin quantum vault: part ${step.k + 1} solved and checked against Bitcoin's rules`, "ok");
     }
     rec.kit = await QVa.seal(rec, s.master);
     rec.solved = {};
     if (rec.recovered) { rec.status = "funded"; rec.fundedAt = Date.now(); rec.withdrawn = {}; }
     else rec.status = "sealed";
-    saveRec(rec);
+    if (!updateRec(rec)) return;
     await persist();
     say("bt-qv-ok", rec.recovered ? "Solved, checked and sealed. Ready to take out." : "Every part is solved, checked and sealed. Lock the coins to finish.");
   } finally {
@@ -488,22 +505,26 @@ async function restoreFlow() {
   rec.sent = {};
   const have = byId(idOf(rec));
   if (have && (have.kit || have.status !== "solving")) { say("bt-qv-ok", "This vault is already in this wallet."); return; }
-  const mine = new Set(rec.steps.map((st, k) => `${rec.txid}:${voutOf(rec, k)}`));
-  const drop = [];
-  for (const r of records()) {
-    if (r === have || idOf(r) === idOf(rec) || !r.recovered) continue;
-    if (!r.steps.some((st, j) => mine.has(`${r.txid}:${voutOf(r, j)}`))) continue;
-    if (r.steps.some((st, j) => sentOf(r, j))) throw new Error("a part of this vault was already taken out through a vault found from the words; this backup is not needed");
-    if (running === idOf(r)) throw new Error("a part of this vault is being solved again right now; pause that first");
-    drop.push(idOf(r));
-  }
   rec.status = rec.recovered || (await onChain(rec, s.master, wallet)) ? "funded" : "sealed";
   if (rec.status === "funded") rec.fundedAt = Date.now();
-  if (drop.length) {
-    if (drop.includes(running)) throw new Error("a part of this vault is being solved again right now; pause that first");
-    saveAll(records().filter((r) => !drop.includes(idOf(r))));
+  const busy = await solvingNow();
+  const mine = new Set(outpointsOf(rec));
+  const list = records();
+  const again = list.find((r) => idOf(r) === idOf(rec));
+  if (again && (again.kit || again.status !== "solving")) { say("bt-qv-ok", "This vault is already in this wallet."); return; }
+  if (running === idOf(rec) || busy.has(idOf(rec))) throw new Error("this vault is being solved right now; pause that first, then load the backup");
+  const drop = [];
+  for (const r of list) {
+    if (idOf(r) === idOf(rec)) continue;
+    if (!outpointsOf(r).some((o) => mine.has(o))) continue;
+    if (rec.recovered || !r.recovered) throw new Error("this vault is already in this wallet under another entry; this backup is not needed");
+    if (r.steps.some((st, j) => sentOf(r, j))) throw new Error("a part of this vault was already taken out through a vault found from the words; this backup is not needed");
+    if (running === idOf(r) || busy.has(idOf(r))) throw new Error("a part of this vault is being solved again right now; pause that first");
+    drop.push(idOf(r));
   }
-  saveRec(rec);
+  const keep = list.filter((r) => !drop.includes(idOf(r)) && idOf(r) !== idOf(rec));
+  keep.push(rec);
+  saveAll(keep);
   await persist();
   if (!byId(idOf(rec))) throw new Error("the backup could not be saved in this browser");
   wallet.reserved = reserved();
@@ -550,6 +571,13 @@ async function fundFlow(txid) {
     say("bt-qv-ok", "These coins were already locked in the vault.");
     return;
   }
+  if (!isV3(rec.kind)) {
+    for (const st of rec.steps) {
+      const idx = Number.isSafeInteger(st.index) ? st.index : rec.firstIndex + st.k;
+      const a = await walletT.api.address(QVa.vaultAddress(s.master, idx, rec.kind, rec.net), !walletT.api.test);
+      if (a.funded > 0) throw new Error("a vault address of this vault already received coins (the same words were used elsewhere); nothing was sent. Use Find vaults to take those coins out");
+    }
+  }
   const back = await QVa.open(rec.kit, s.master);
   if (back.fundingTxid !== rec.txid || back.withdrawals.length !== rec.steps.length) throw new Error("the sealed withdrawals do not match this vault");
   rec.steps.forEach((st) => {
@@ -568,7 +596,7 @@ async function fundFlow(txid) {
   await persist();
   try { await wallet.broadcast(tx, { private: isV3(rec.kind) }); }
   catch (e) {
-    if (e.refused && !isV3(rec.kind)) {
+    if (e.refused && !isV3(rec.kind) && (await txKnown(wallet, tx.txid).then((k) => !k.known && k.definite, () => false))) {
       wallet.forget(tx.txid);
       const cur = byId(txid);
       if (cur) { delete cur.lockSent; saveRec(cur); }
@@ -595,6 +623,8 @@ async function checkFlow(txid, k) {
   const id = sentOf(rec, k);
   const st = await txKnown(wallet, id);
   if (st.known && st.confirmed) {
+    const sure = await wallet.api.status(id, true).catch(() => null);
+    if (!(sure && sure.known && sure.confirmed)) { say("bt-qv-ok", `Part ${k + 1} is waiting for every server to see it in a block.`); return; }
     rec.mined = { ...(rec.mined || {}), [k]: Date.now() };
     if (await wallet.api.outspent(rec.txid, voutOf(rec, k), true).catch(() => false)) rec.gone = { ...(rec.gone || {}), [k]: true };
     saveRec(rec); await persist(); paint();
@@ -633,19 +663,28 @@ async function withdrawFlow(txid, k) {
   if (!(await ui.ask({ tag: tagFor(), title: `Take out part ${k + 1}, ${btc.fmt(BigInt(st.slice))} BTC`, rows: [["To your address", st.hot, true], ["Fee already inside", `${btc.fmt(BigInt(st.fee))} BTC`]], notes: [{ text: isV3(rec.kind) ? "This part was solved and sealed at setup, so nothing is computed now. It goes straight to MARA Slipstream and confirms when that pool mines a block, often within a few hours." : (rec.recovered ? "This part was solved again when it was found, so nothing is computed now." : "This part was solved and sealed at setup, so nothing is computed now.") }] }, "Take out"))) return;
   const wallet = await btc.ready();
   const id = w.txid;
-  const seen = await txKnown(wallet, id);
-  if (!seen.known) {
-    let spent;
-    try { spent = await wallet.api.outspent(rec.txid, voutOf(rec, k), true); }
-    catch { throw new Error("could not check whether this vault part is still locked; try again in a minute"); }
-    if (spent) throw new Error("this vault part was already spent by another transaction (the same words may be used in another browser); nothing was sent");
-    if (isV3(rec.kind)) await new Slipstream().submit(w.hex, w.txid);
-    else if ((await wallet.api.broadcast(w.hex)) !== w.txid) throw new Error("the network service reported a different transaction id");
-  }
-  rec.withdrawn = { ...(rec.withdrawn || {}), [k]: Date.now() };
-  rec.sent = { ...(rec.sent || {}), [k]: id };
-  saveRec(rec);
-  await persist();
+  await withLock(`opeq-qv-out:${outpoint}`, async () => {
+    const cur = byId(txid);
+    if (!cur || cur.status !== "funded") throw new Error("this vault changed in another tab; nothing was sent");
+    if (sentOf(cur, k)) throw new Error("this part was already taken out");
+    for (const r of records()) {
+      if (idOf(r) === idOf(cur)) continue;
+      r.steps.forEach((x, j) => { if (`${r.txid}:${voutOf(r, j)}` === outpoint && sentOf(r, j)) throw new Error("this vault part was already taken out through another vault entry in this wallet; follow that one"); });
+    }
+    const seen = await txKnown(wallet, id);
+    if (!seen.known) {
+      let spent;
+      try { spent = await wallet.api.outspent(cur.txid, voutOf(cur, k), false, true); }
+      catch { throw new Error("could not check whether this vault part is still locked; try again in a minute"); }
+      if (spent) throw new Error("this vault part was already spent by another transaction (the same words may be used in another browser); nothing was sent");
+      if (isV3(cur.kind)) await new Slipstream().submit(w.hex, w.txid);
+      else if ((await wallet.api.broadcast(w.hex)) !== w.txid) throw new Error("the network service reported a different transaction id");
+    }
+    cur.withdrawn = { ...(cur.withdrawn || {}), [k]: Date.now() };
+    cur.sent = { ...(cur.sent || {}), [k]: id };
+    saveRec(cur);
+    await persist();
+  });
   ui.log(`bitcoin quantum vault part ${k + 1} taken out: ${id}`, "ok");
   say("bt-qv-ok", `Part ${k + 1} sent.`);
   paint();

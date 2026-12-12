@@ -1,6 +1,6 @@
 {
   "name": "@opeqlabs/sdk",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Quantum-resistant accounts for Solana and EVM networks: one-time hash-based keys, signing, offline verification and x402 payments for AI agents. Bitcoin with hidden keys, private sending, a quantum tripwire, PACT/v1 ownership seals and a quantum vault that locks bitcoin behind hash puzzles.",
   "type": "module",
   "main": "./index.js",

@@ -659,7 +659,7 @@ export class BitcoinWallet {
       await this.#book.flush();
       try { await this.#w.broadcast(tx, { private: false }); }
       catch (e) {
-        if (e.refused) { this.#w.forget(tx.txid); delete rec.lockSent; await this.#vaults.flush().catch(() => {}); await this.#book.flush().catch(() => {}); }
+        if (e.refused && (await this.#w.api.status(tx.txid).then((k) => !k.known && k.definite, () => false))) { this.#w.forget(tx.txid); delete rec.lockSent; await this.#vaults.flush().catch(() => {}); await this.#book.flush().catch(() => {}); }
         throw e;
       }
       rec.status = "funded"; rec.fundedAt = Date.now(); rec.withdrawn = {};
@@ -688,7 +688,7 @@ export class BitcoinWallet {
       }
       const known = await this.#w.api.status(w.txid).catch(() => ({ known: false }));
       if (!known.known) {
-        if (await this.#w.api.outspent(rec.txid, vout, true).catch(() => { throw new Error("could not check whether this vault part is still locked; try again in a minute"); })) throw new Error("this vault part was already spent by another transaction (the same words may be used elsewhere); nothing was sent");
+        if (await this.#w.api.outspent(rec.txid, vout, false, true).catch(() => { throw new Error("could not check whether this vault part is still locked; try again in a minute"); })) throw new Error("this vault part was already spent by another transaction (the same words may be used elsewhere); nothing was sent");
         const got = await this.#w.api.broadcast(w.hex);
         if (got !== w.txid) throw new Error("the network service reported a different transaction id");
       }
@@ -833,9 +833,10 @@ export class BitcoinWallet {
       if (have && (have.kit || have.status !== "solving")) return { already: true, vault: vaultView(have) };
       const mine = new Set(rec.steps.map((st, k) => `${rec.txid}:${Number.isSafeInteger(st.vout) ? st.vout : k}`));
       for (const r of this.#vaults.list.slice()) {
-        if (r === have || !r.recovered) continue;
+        if (r === have) continue;
         const overlap = r.steps.some((st, j) => mine.has(`${r.txid}:${Number.isSafeInteger(st.vout) ? st.vout : j}`));
         if (!overlap) continue;
+        if (rec.recovered || !r.recovered) throw new Error("this vault is already in this wallet under another record; this backup is not needed");
         if (r.steps.some((st, j) => sentOf(r, j))) throw new Error("a part of this vault was already taken out through a vault found from the words; this backup is not needed");
         if (this.#solving.has(QVa.idOf(r))) throw new Error("a part of this vault is being solved again right now; stop that first");
         this.#vaults.drop(QVa.idOf(r));

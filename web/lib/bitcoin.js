@@ -361,9 +361,9 @@ export class Network {
   }
   get pace() { return this.paceBase && this.list.some((e) => Date.now() - (e.hit || 0) < 120000) ? Math.max(this.paceBase, 1500) : this.paceBase; }
   set pace(v) { this.paceBase = v; }
-  async each(fn) {
+  async each(fn, fresh = false) {
     const resting = (e) => Date.now() - (e.down || 0) < 180000;
-    const skip = this.list.every(resting) ? () => false : resting;
+    const skip = fresh || this.list.every(resting) ? () => false : resting;
     const r = await Promise.allSettled(this.list.map((e) => (skip(e) ? Promise.reject(new Error("the Bitcoin network service is not answering; skipped for a few minutes")) : fn(e))));
     return r.map((x) => (x.status === "fulfilled" ? { ok: true, value: x.value } : { ok: false, error: x.reason }));
   }
@@ -416,8 +416,8 @@ export class Network {
     if (errs.every((x) => x.refused)) err.refused = true; else err.refused = false;
     throw err;
   }
-  async outspent(txid, vout, strict = false) {
-    const r = await this.each((e) => e.get(`/tx/${txid}/outspend/${vout}`));
+  async outspent(txid, vout, strict = false, fresh = false) {
+    const r = await this.each((e) => e.get(`/tx/${txid}/outspend/${vout}`), fresh);
     const ok = r.filter((x) => x.ok).map((x) => x.value);
     if (!ok.length || (strict && ok.length !== r.length)) throw (r.find((x) => !x.ok) || {}).error || new Error("could not reach the Bitcoin network");
     if (strict) return ok.every((j) => j && j.spent === true);
