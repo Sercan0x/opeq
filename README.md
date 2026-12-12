@@ -310,6 +310,10 @@ Built from 1 December 2026 for the CoinGecko x Superteam Long Tail hackathon, as
 - **A market price check on every swap.** The wallet compares the dollar value of what you pay with the dollar value of what you get. A gap of 3% or more shows a warning; a gap of 25% or more stops the swap before anything is signed. The review screen shows both values.
 - **Your balance in dollars.** The wallet shows the dollar value of your SOL and of each token, including small tokens that only trade on Solana DEXes, and says how many tokens have no price.
 
+| Balance in dollars | A token you can trust | A token you should not buy | Market value in the review |
+|---|---|---|---|
+| <img src="assets/token-check-home.png" width="200" alt="OPEQ home screen with the SOL balance and its dollar value from CoinGecko"> | <img src="assets/token-check-safe.png" width="200" alt="Green token check for BONK"> | <img src="assets/token-check-risky.png" width="200" alt="Red token check for a fake MONERO token"> | <img src="assets/token-check-review.png" width="200" alt="Swap review showing the market value of both sides"> |
+
 **How CoinGecko API is used**
 
 The API key never reaches the browser. `rpc/worker.js` (the Cloudflare worker behind `rpc.opeq.io`) holds it as a secret and serves two routes to the wallet:
