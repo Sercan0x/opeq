@@ -88,6 +88,8 @@ ok(v.level === "danger" && v.lines.some((l) => /pause all transfers/.test(l.text
 f = T.mintFacts(stockMint(), true); f.risks.push({ level: "danger", text: "Its issuer has paused all transfers right now." });
 v = PX.verdict({ ...bonk, mintAuthority: "yes", freezeAuthority: "yes" }, now, { listed: true, chain: f, stock: tsla });
 ok(v.level === "danger", "a paused share is still shown as risky");
+ok(XS.XSTOCK_ISSUERS.every((k) => XS.stockFor("XsDoVfqeBukxuZHWhdvWHBhgEHjGNst4MLodqsJHzoB", T.mintFacts(stockMint(k), true)) === tsla), "both of Backed's key sets, before and after its December 2026 rotation, are recognized");
+ok(XS.stockFor("XsDoVfqeBukxuZHWhdvWHBhgEHjGNst4MLodqsJHzoB", T.mintFacts(stockMint({ ...XS.XSTOCK_ISSUERS[1], delegate: XS.XSTOCK_ISSUER.delegate }), true)) === null, "a mix of old and new keys is not a known Backed key set");
 ok(XS.stockOf("XsoCS1TfEyfFhfvj8EtZ528L3CaKBDBRqRapnBbDF2W").tracks === "SPDR S&P 500 ETF units" && XS.stockOf("XsP7xzNPvEHS1m6qfanPUGjNmdnmsLKEoNAnHjdxxyZ").name === "Strategy", "ETFs are named as ETFs and Strategy by its current name");
 console.log(fail ? `${fail} FAILED, ${pass} passed` : `ALL ${pass} PASSED`);
 process.exit(fail ? 1 : 0);

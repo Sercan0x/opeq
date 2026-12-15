@@ -1,8 +1,17 @@
 export const XSTOCK_ISSUER = Object.freeze({
   mintAuthority: "7pt9tkctJPK7PPNQJ77GKg8ZffSF6QxoMiCFYHxrtaCj",
-  freezeAuthority: "JDq14BWvqCRFNu1krb12bcRpbGtJZ1FLEakMw6FdxJNs",
-  delegate: "5aMNNLQJwAEeoemTEMkv5NVjqKwvvefRYCQ5Z67HFvEq",
+  freezeAuthority: "91XxqBuCppj6vL9zTqjB651Fb6GoNgv2NU4o7aAueZ8c",
+  delegate: "FKyWvdEc677LgDJj7aZaPuq2GAe2RCcdqmk3R2NcoxPC",
 });
+
+export const XSTOCK_ISSUERS = Object.freeze([
+  XSTOCK_ISSUER,
+  Object.freeze({
+    mintAuthority: "7pt9tkctJPK7PPNQJ77GKg8ZffSF6QxoMiCFYHxrtaCj",
+    freezeAuthority: "JDq14BWvqCRFNu1krb12bcRpbGtJZ1FLEakMw6FdxJNs",
+    delegate: "5aMNNLQJwAEeoemTEMkv5NVjqKwvvefRYCQ5Z67HFvEq",
+  }),
+]);
 
 export const STOCKS = Object.freeze([
   ["XsDoVfqeBukxuZHWhdvWHBhgEHjGNst4MLodqsJHzoB", "TSLAx", "Tesla", "Tesla shares"],
@@ -26,7 +35,7 @@ export const stockOf = (mint) => BY_MINT.get(mint) || null;
 export const isStock = (mint) => BY_MINT.has(mint);
 
 export function issuedByBacked(facts) {
-  return !!facts && facts.mintAuthorityKey === XSTOCK_ISSUER.mintAuthority && facts.freezeAuthorityKey === XSTOCK_ISSUER.freezeAuthority && facts.delegateKey === XSTOCK_ISSUER.delegate;
+  return !!facts && XSTOCK_ISSUERS.some((k) => facts.mintAuthorityKey === k.mintAuthority && facts.freezeAuthorityKey === k.freezeAuthority && facts.delegateKey === k.delegate);
 }
 
 export function stockFor(mint, facts) {
