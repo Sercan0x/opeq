@@ -1,5 +1,6 @@
 import { sha256 } from "./sha256.js";
-import { SYSTEM, concat, findPda, pubkey, u32, u64 } from "./solana.js";
+import { SYSTEM, concat, findPda, pubkey, u32, u64, b58encode } from "./solana.js";
+import { STOCKS } from "./stocks.js";
 
 const enc = new TextEncoder();
 
@@ -27,7 +28,8 @@ export const KNOWN = new Map([[DEMO.mint.join(","), "DEMO"], [WSOL.join(","), "w
 export const KNOWN_MAINNET = new Map([[WSOL.join(","), "wSOL"],
   [pubkey("EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v").join(","), "USDC"],
   [pubkey("Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB").join(","), "USDT"],
-  [pubkey("9tpHqTJ2d8jMZJjZzsf9MCfnCEmbAjsqjPJ56PzSpump").join(","), "OPEQ"]]);
+  [pubkey("9tpHqTJ2d8jMZJjZzsf9MCfnCEmbAjsqjPJ56PzSpump").join(","), "OPEQ"],
+  ...STOCKS.map((s) => [pubkey(s.mint).join(","), s.symbol])]);
 
 const METAPLEX = pubkey("metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s");
 
@@ -87,7 +89,8 @@ const nonzero = (b) => b.some((x) => x !== 0);
 
 export function mintFacts(data, token2022) {
   if (!data || data.length < 82) return null;
-  const out = { mintAuthority: data[0] === 1 ? "yes" : "no", freezeAuthority: data[46] === 1 ? "yes" : "no", token2022: !!token2022, risks: [] };
+  const out = { mintAuthority: data[0] === 1 ? "yes" : "no", freezeAuthority: data[46] === 1 ? "yes" : "no", token2022: !!token2022, risks: [], scale: 1,
+    mintAuthorityKey: data[0] === 1 ? b58encode(data.slice(4, 36)) : null, freezeAuthorityKey: data[46] === 1 ? b58encode(data.slice(50, 82)) : null, delegateKey: null };
   if (!token2022) return out;
   const ext = new Map();
   if (data.length > 166 && data[165] === 1) {
@@ -112,6 +115,15 @@ export function mintFacts(data, token2022) {
   if (ext.has(12) && nonzero(ext.get(12).slice(0, 32))) add("danger", "It has a permanent delegate that can move or burn anyone's balance of it, including yours.");
   if (ext.has(6) && ext.get(6)[0] === 2) add("caution", "New accounts for it start frozen until its issuer unfreezes them.");
   if (ext.has(25) || ext.has(10)) add("caution", "Its issuer can scale the balance other wallets display.");
+  const pd = ext.get(12);
+  if (pd && pd.length >= 32 && nonzero(pd.slice(0, 32))) out.delegateKey = b58encode(pd.slice(0, 32));
+  const sc = ext.get(25);
+  if (sc && sc.length >= 56) {
+    const dv = new DataView(sc.buffer, sc.byteOffset, sc.length);
+    const cur = dv.getFloat64(32, true), next = dv.getFloat64(48, true), at = Number(dv.getBigInt64(40, true));
+    const m = Math.floor(Date.now() / 1000) >= at ? next : cur;
+    if (Number.isFinite(m) && m > 0 && m < 1000) out.scale = m;
+  }
   return out;
 }
 

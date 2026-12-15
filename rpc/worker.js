@@ -200,7 +200,10 @@ async function jupGet(mints) {
   if (!res.ok) throw new Error(`jupiter ${res.status}`);
   const j = await capped(res);
   const out = {};
-  for (const m of mints) if (own(j, m) && j[m]) out[m] = { price: priceOf(j[m].usdPrice), liquidity: num(j[m].liquidity), createdAt: typeof j[m].createdAt === "string" ? j[m].createdAt : null };
+  for (const m of mints) if (own(j, m) && j[m]) {
+    const pre = j[m].scaledUiConfig && typeof j[m].scaledUiConfig === "object" ? priceOf(j[m].scaledUiConfig.usdPricePrescaled) : null;
+    out[m] = { price: pre || priceOf(j[m].usdPrice), liquidity: num(j[m].liquidity), createdAt: typeof j[m].createdAt === "string" ? j[m].createdAt : null };
+  }
   return out;
 }
 

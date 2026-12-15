@@ -13,7 +13,7 @@ import program
 ROOT = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(ROOT, "extension")
 WEB = os.path.join(ROOT, "web")
-LIB = ["amms.js", "bitcoin.js", "tripwire.js", "seal.js", "ots.js", "jupiter.js", "compute.js", "engine.js", "mnemonic.js", "protocol.js", "sha256.js", "solana.js", "tokens.js", "vaultstore.js", "wordlist.js", "worker.js", "wots.js",
+LIB = ["amms.js", "bitcoin.js", "tripwire.js", "seal.js", "ots.js", "jupiter.js", "compute.js", "engine.js", "mnemonic.js", "protocol.js", "sha256.js", "solana.js", "tokens.js", "stocks.js", "vaultstore.js", "wordlist.js", "worker.js", "wots.js",
        "evmcode.js", "evmmscode.js", "evmmultisig.js", "solvault.js", "relay.js", "prices.js", "uniswap.js", "evmtx.js", "evmwallet.js", "evmwots.js", "keccak.js", "secp256k1.js", "squads.js", "stake.js", "safeguard.js", "safeguardcode.js", "agent.js", "agentevm.js",
        "ecverify.js", "legacy.js", "qsb.js", "qsbsolve.js", "quantum.js", "qv3.js", "qv3gpu.js", "qv3wgsl.js", "qv4.js", "qv4gpu.js", "qv4wgsl.js", "qvault.js", "script.js", "sha1.js"]
 ASSETS = ["logo.svg", "mark.svg", "chain-sol.svg", "chain-eth.svg", "chain-base.svg", "chain-arb.svg", "chain-hood.svg", "chain-btc.svg", "chain-ink.png", "chain-bnb.png", "chain-elysium.png"]

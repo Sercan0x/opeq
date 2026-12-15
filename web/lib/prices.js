@@ -82,7 +82,7 @@ function age(createdAt, now) {
   return Number.isFinite(t) ? now - t : null;
 }
 
-export function verdict(c, now = Date.now(), { listed = false, token2022 = false, chain = null } = {}) {
+export function verdict(c, now = Date.now(), { listed = false, token2022 = false, chain = null, stock = null, keysChanged = false } = {}) {
   const lines = [];
   const worst = (a, b) => (a === "yes" || b === "yes" ? "yes" : b === "no" || a === "no" ? "no" : "unknown");
   if (c && chain) c = { ...c, mintAuthority: worst(c.mintAuthority, chain.mintAuthority), freezeAuthority: worst(c.freezeAuthority, chain.freezeAuthority) };
@@ -98,7 +98,13 @@ export function verdict(c, now = Date.now(), { listed = false, token2022 = false
   }
   if (!c.known) add("caution", "CoinGecko has no safety data on this token yet. It may be very new.");
   if (c.honeypot === "yes") add("danger", "This token looks like a trap: people can buy it but not sell it.");
-  if (listed && (c.mintAuthority === "yes" || c.freezeAuthority === "yes")) add("ok", "This is a well-known token. Its issuer can mint more and freeze balances, which is normal for a regulated stablecoin.");
+  if (keysChanged) add("danger", "This address is on OPEQ's xStocks list, but its issuer keys on Solana no longer match Backed's. Check with Backed before you buy.");
+  if (stock) {
+    add("caution", `This token tracks ${stock.tracks}. It is issued by Backed (xStocks), which says each token is backed by the real asset held by a custodian. You hold a claim on Backed, not the asset itself, and get no voting rights.`);
+    add("caution", "Backed can mint, freeze, pause, move or burn balances, adjust balances for dividends and change transfer rules, as its terms allow.");
+    add("caution", "Backed does not offer xStocks to US persons or to residents of some other countries. Check that you may hold them where you live.");
+  }
+  else if (listed && (c.mintAuthority === "yes" || c.freezeAuthority === "yes")) add("ok", "This is a well-known token. Its issuer can mint more and freeze balances, which is normal for a regulated stablecoin.");
   else {
     if (c.mintAuthority === "yes") add("danger", "Its creator can still make more of it at any time, which can make your share worth less.");
     else if (c.mintAuthority === "unknown" && c.known && !listed) add("caution", "CoinGecko could not tell whether its creator can make more of it.");
@@ -126,7 +132,11 @@ export function verdict(c, now = Date.now(), { listed = false, token2022 = false
   if (c.mintAuthority === "no" && c.freezeAuthority === "no" && !(chain && chain.pausable)) add("ok", "Nobody can make more of it or freeze your tokens.");
   if (token2022 && chain) {
     if (!chain.risks.length) add("ok", "It is a Token-2022 token with none of the risky extras: no transfer fee, no transfer hook, no permanent delegate.");
-    for (const r of chain.risks) add(listed && r.level === "danger" ? "caution" : r.level, r.text);
+    else if (stock && chain.scale && chain.scale !== 1) add("ok", `Dividends are paid by raising balances: other wallets show ${chain.scale.toFixed(4)} ${stock.symbol} for each 1 ${stock.symbol} shown here.`);
+    for (const r of chain.risks) {
+      if (stock && !/right now|runs extra program code|cannot be transferred/.test(r.text)) continue;
+      add(listed && !stock && r.level === "danger" ? "caution" : r.level, r.text);
+    }
   } else if (token2022) add("caution", "This is a Token-2022 token. CoinGecko does not check its extra features; the wallet checks them on chain when you review the swap.");
   const complete = listed || (c.known && c.mintAuthority === "no" && c.freezeAuthority === "no" && typeof c.top10 === "number" && !!liq && a !== null);
   let level = lines.some((l) => l.level === "danger") ? "danger" : lines.some((l) => l.level === "caution") ? "caution" : "ok";

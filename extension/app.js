@@ -6,6 +6,7 @@ import * as T from "./lib/tokens.js";
 import { balRow, held, repaint } from "./balrow.js";
 import * as J from "./lib/jupiter.js";
 import * as PX from "./lib/prices.js";
+import * as XS from "./lib/stocks.js";
 import * as AG from "./lib/agent.js";
 import { feePayer } from "./feekey.js";
 import * as keep from "./keep.js";
@@ -535,8 +536,8 @@ async function lookupTables() {
 }
 const KNOWN = NET.mainnet ? T.KNOWN_MAINNET : T.KNOWN;
 const confusable = (s) => s.toUpperCase().replace(/0/g, "O").replace(/[1|!]/g, "I").replace(/[5$]/g, "S").replace(/8/g, "B").replace(/[^A-Z]/g, "");
-const KNOWN_NAMES = new Set([...KNOWN.values(), "SOL", "USDC", "USDT", "OPEQ", "TETHER", "USDCOIN", "SOLANA", "JUPITER"].map(confusable));
-const KNOWN_DECIMALS = new Map([["So11111111111111111111111111111111111111112", 9], ["EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", 6], ["Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB", 6], ["9tpHqTJ2d8jMZJjZzsf9MCfnCEmbAjsqjPJ56PzSpump", 6]]);
+const KNOWN_NAMES = new Set([...KNOWN.values(), ...XS.STOCKS.map((x) => x.symbol.slice(0, -1)), "SOL", "USDC", "USDT", "OPEQ", "TETHER", "USDCOIN", "SOLANA", "JUPITER"].map(confusable));
+const KNOWN_DECIMALS = new Map([["So11111111111111111111111111111111111111112", 9], ["EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", 6], ["Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB", 6], ["9tpHqTJ2d8jMZJjZzsf9MCfnCEmbAjsqjPJ56PzSpump", 6], ...(NET.mainnet ? XS.STOCKS.map((x) => [x.mint, 8]) : [])]);
 const labels = new Map();
 const tokenName = (mint) => {
   const known = KNOWN.get(pubkey(mint).join(","));
@@ -779,6 +780,37 @@ function swapInputs() {
   return { from, to, slip: slipBps };
 }
 
+let swapMode = "tokens";
+const RWA_CONSENT = "opeq:rwa-consent-v1";
+const rwaConsented = () => { try { return localStorage.getItem(RWA_CONSENT) === "1"; } catch { return false; } };
+function paintConsent() {
+  const box = $("j-rwa-consent");
+  if (box) box.classList.toggle("hidden", swapMode !== "rwa" || rwaConsented());
+}
+function setSwapMode(mode) {
+  swapMode = NET.mainnet && mode === "rwa" ? "rwa" : "tokens";
+  for (const b of $("j-mode").querySelectorAll("button")) b.setAttribute("aria-selected", String(b.dataset.mode === swapMode));
+  $("j-rwa").classList.toggle("hidden", swapMode !== "rwa");
+  paintConsent();
+  $("j-to").value = "";
+  fillSwap();
+  scheduleJup();
+}
+
+let rwaPxSeq = 0;
+async function paintRwaPrice() {
+  const box = $("j-rwa-px");
+  if (!box) return;
+  const to = $("j-to").value, x = NET.mainnet ? XS.stockOf(to) : null;
+  if (!x || !PRICE_BASE) { box.classList.add("hidden"); return; }
+  const seq = ++rwaPxSeq;
+  const px = await pricesFor([to]).catch(() => ({}));
+  if (seq !== rwaPxSeq) return;
+  box.textContent = px[to] ? `${x.name}: ${PX.formatUsd(px[to])} per token. ` : `${x.name}: no price right now. `;
+  box.append(credit());
+  box.classList.remove("hidden");
+}
+
 function fillSwap() {
   if (!NET.jupiter) return;
   const fromSel = $("j-from"), toSel = $("j-to"), f = fromSel.value, t = toSel.value;
@@ -787,11 +819,15 @@ function fillSwap() {
   opt(fromSel, SOL_MINT, "SOL");
   const named = (m) => (KNOWN.has(pubkey(m).join(",")) ? symOf(m) : `${symOf(m)} ${short(m)}`);
   for (const tk of tokens) opt(fromSel, tk.mint, named(tk.mint));
-  for (const m of [SOL_MINT, ...SWAP_TO]) opt(toSel, m, symOf(m));
-  opt(toSel, "other", "Other");
+  const rwa = NET.mainnet && swapMode === "rwa";
+  if (rwa) for (const x of XS.STOCKS) opt(toSel, x.mint, `${x.symbol}, ${x.name}`);
+  else {
+    for (const m of [SOL_MINT, ...SWAP_TO]) opt(toSel, m, symOf(m));
+    opt(toSel, "other", "Other");
+  }
   if ([...fromSel.options].some((o) => o.value === f)) fromSel.value = f;
   if ([...toSel.options].some((o) => o.value === t)) toSel.value = t;
-  else toSel.value = fromSel.value === SOL_MINT ? SWAP_TO[0] || SOL_MINT : SOL_MINT;
+  else toSel.value = rwa ? XS.STOCKS[0].mint : fromSel.value === SOL_MINT ? SWAP_TO[0] || SOL_MINT : SOL_MINT;
   $("j-mint").classList.toggle("hidden", toSel.value !== "other");
   showBalance();
   flipState();
@@ -836,7 +872,8 @@ async function checkToken(mint) {
 
 async function marketGap(from, to, amount, fromDec, out, toDec, fresh = false) {
   const px = await pricesFor([from, to], fresh);
-  return PX.gapNote(PX.usdOf(amount, fromDec, px[from]), PX.usdOf(out, toDec, px[to]));
+  const payUsd = PX.usdOf(amount, fromDec, px[from]), getUsd = PX.usdOf(out, toDec, px[to]);
+  return { ...PX.gapNote(payUsd, getUsd), payUsd, getUsd };
 }
 
 const isToken22 = (prog) => !!prog && prog.join(",") === T.TOKEN22.join(",");
@@ -849,7 +886,10 @@ async function chainFacts(mint, prog, fresh = false) {
   factsMemo.set(key, { f, at: Date.now() });
   return f;
 }
-const listedMint = (mint) => PX.STABLES.has(mint);
+const listedMint = (mint) => PX.STABLES.has(mint) || (NET.mainnet && XS.isStock(mint));
+const stockFor = (mint, facts) => (NET.mainnet ? XS.stockFor(mint, facts) : null);
+const keysChanged = (mint, facts) => NET.mainnet && XS.isStock(mint) && !!facts && !XS.issuedByBacked(facts);
+
 
 let checkSeq = 0;
 async function paintCheck(from, to, amount, fromDec, out, toDec, toProg) {
@@ -863,7 +903,8 @@ async function paintCheck(from, to, amount, fromDec, out, toDec, toProg) {
   if (seq !== checkSeq) return;
   if (g.status === "fulfilled") gap = g.value;
   if (ck.status === "fulfilled") c = ck.value;
-  const v = c ? PX.verdict(c, Date.now(), { listed: listedMint(to), token2022: isToken22(toProg), chain: cf.status === "fulfilled" ? cf.value : null }) : null;
+  const facts = cf.status === "fulfilled" ? cf.value : null;
+  const v = c ? PX.verdict(c, Date.now(), { listed: PX.STABLES.has(to) || !!stockFor(to, facts), token2022: isToken22(toProg), chain: facts, stock: stockFor(to, facts), keysChanged: keysChanged(to, facts) }) : null;
   const lines = [];
   if (gap) lines.push({ level: gap.level === "refuse" ? "danger" : gap.level === "unknown" ? "caution" : gap.level, text: gap.text });
   if (v) lines.push(...v.lines);
@@ -883,6 +924,7 @@ async function paintCheck(from, to, amount, fromDec, out, toDec, toProg) {
 let jupTimer = null, jupSeq = 0;
 function scheduleJup() {
   if (!NET.jupiter) return;
+  paintRwaPrice().catch(() => {});
   showBalance();
   flipState();
   $("j-mint").classList.toggle("hidden", $("j-to").value !== "other");
@@ -1320,6 +1362,15 @@ function initWallet() {
   }));
   if (NET.jupiter) {
     for (const id of ["j-from", "j-to"]) $(id).addEventListener("change", scheduleJup);
+    if (NET.mainnet && $("j-mode")) {
+      $("j-mode").classList.remove("hidden");
+      for (const b of $("j-mode").querySelectorAll("button")) b.addEventListener("click", () => setSwapMode(b.dataset.mode));
+      if ($("j-rwa-ok")) $("j-rwa-ok").addEventListener("change", () => {
+        if (!$("j-rwa-ok").checked) return;
+        try { localStorage.setItem(RWA_CONSENT, "1"); } catch {}
+        paintConsent();
+      });
+    }
     for (const id of ["j-amt", "j-mint"]) $(id).addEventListener("input", scheduleJup);
     for (const b of $("j-slip").querySelectorAll("button")) b.addEventListener("click", () => {
       slipBps = Number(b.dataset.slip);
@@ -1337,6 +1388,14 @@ function initWallet() {
       const from = $("j-from").value, to = $("j-to").value;
       if (to === "other" || ![...$("j-from").options].some((o) => o.value === to)) return;
       $("j-from").value = to;
+      if (swapMode === "rwa" && !XS.isStock(from)) {
+        swapMode = "tokens";
+        for (const b of $("j-mode").querySelectorAll("button")) b.setAttribute("aria-selected", String(b.dataset.mode === "tokens"));
+        $("j-rwa").classList.add("hidden");
+        paintConsent();
+        fillSwap();
+        $("j-from").value = to;
+      }
       $("j-to").value = from;
       $("j-amt").value = "";
       scheduleJup();
@@ -1345,6 +1404,11 @@ function initWallet() {
       needPayer();
       if (!(await session.status()).st) throw new Error("Activate the wallet first.");
       const { from, to, slip } = swapInputs();
+      if (NET.mainnet && XS.isStock(to) && !rwaConsented()) {
+        $("j-rwa").classList.remove("hidden");
+        $("j-rwa-consent").classList.remove("hidden");
+        throw new Error("Before you buy xStocks, tick the box above to confirm that you are not a US person and may hold them where you live.");
+      }
       const fi = await mintInfo(from), ti = await mintInfo(to);
       const amount = T.parseAmount($("j-amt").value, fi.decimals);
       const shown = T.formatAmount(amount, fi.decimals);
@@ -1373,12 +1437,14 @@ function initWallet() {
       if (PRICE_BASE) {
         const [g, ck, cf] = await Promise.allSettled([marketGap(from, to, amount, fi.decimals, plan.min, ti.decimals, true), to === SOL_MINT ? Promise.resolve(null) : checkToken(to), to === SOL_MINT ? Promise.resolve(null) : chainFacts(to, ti.prog, true)]);
         gap = g.status === "fulfilled" ? g.value : PX.gapNote(null, null);
-        tc = ck.status === "fulfilled" && ck.value ? PX.verdict(ck.value, Date.now(), { listed: listedMint(to), token2022: isToken22(ti.prog), chain: cf.status === "fulfilled" ? cf.value : null }) : null;
+        const facts = cf.status === "fulfilled" ? cf.value : null;
+        tc = ck.status === "fulfilled" && ck.value ? PX.verdict(ck.value, Date.now(), { listed: PX.STABLES.has(to) || !!stockFor(to, facts), token2022: isToken22(ti.prog), chain: facts, stock: stockFor(to, facts), keysChanged: keysChanged(to, facts) }) : null;
+        if (NET.mainnet && XS.isStock(to) && !stockFor(to, facts)) throw new Error("this xStocks token's issuer keys on Solana do not match Backed's any more, so the wallet will not buy it. Nothing was signed");
         if (gap.level === "refuse" && priceSource([from, to]) === "CoinGecko") throw new Error(`${gap.text} Nothing was signed`);
         if (gap.level === "refuse") gap = { ...gap, level: "danger", text: gap.text.replace("so the wallet will not sign this swap", "so check the amount before you swap") };
       }
       const rows = [["You get about", `${T.formatAmount(plan.out, ti.decimals)} ${symOf(to)}`], ["At least", `${T.formatAmount(plan.min, ti.decimals)} ${symOf(to)}`], ["Route", `${route} (Jupiter)`]];
-      if (gap && gap.bps !== null) { const px = await pricesFor([from, to]); rows.push(["Market value", `you pay ${PX.formatUsd(PX.usdOf(amount, fi.decimals, px[from]))}, you get at least ${PX.formatUsd(PX.usdOf(plan.min, ti.decimals, px[to]))} (${priceSource([from, to])})`]); }
+      if (gap && gap.bps !== null) rows.push(["Market value", `you pay ${PX.formatUsd(gap.payUsd)}, you get at least ${PX.formatUsd(gap.getUsd)} (${priceSource([from, to])})`]);
       if (to !== SOL_MINT && !KNOWN.has(pubkey(to).join(","))) rows.push(["Token mint", to, true]);
       rows.push(["Network fee", `about ${sol((await networkFee(CU_JUP)) * ntx)} SOL${ntx > 1 ? ` for ${ntx} transactions` : ""}`]);
       if (!(await ask({ tag: NET.mainnet ? "Solana mainnet, real funds" : "Solana devnet, test funds", title: `Swap ${shown} ${symOf(from)} for ${symOf(to)}`, rows,
@@ -1388,7 +1454,7 @@ function initWallet() {
           ntx > (plan.via ? 2 : 1) ? "The route is large, so the wallet prepares your token accounts in a separate transaction first." : "",
           to !== SOL_MINT && !KNOWN.has(pubkey(to).join(",")) ? "This token is not on the wallet's known list. Anyone can create a token with any name. Check the mint address above against the project's official site before you buy." : "",
           gap && gap.level !== "ok" ? gap.text : "",
-          tc ? tc.lines.filter((l) => l.level === "danger").map((l) => `Token check: ${l.text}`).join("\n") : "",
+          tc ? tc.lines.filter((l) => l.level === "danger" || (XS.isStock(to) && l.level === "caution")).map((l) => `Token check: ${l.text}`).join("\n") : "",
           ext, topPlan.note, low) }, "Swap"))) return;
       if (Date.now() - planned > 45000) throw new Error("this price is more than 45 seconds old. Nothing was signed; review the swap again for a fresh price");
       if (topPlan.amount) { await topup(topPlan, spend); refreshFee().catch(() => {}); }

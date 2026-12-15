@@ -426,6 +426,9 @@
       </div>
       <div class="pane hidden" role="tabpanel" id="pane-swap" aria-labelledby="tab-swap">
         <p class="hint hidden" id="pre-swap">Activate the wallet first to swap.</p><div id="j-box" class="jx hidden">
+          <div class="jx-mode hidden" id="j-mode" role="tablist" aria-label="What to buy"><button type="button" role="tab" data-mode="tokens" aria-selected="true">Tokens</button><button type="button" role="tab" data-mode="rwa" aria-selected="false">RWA (xStocks)</button></div>
+          <p class="hint jx-rwa hidden" id="j-rwa">Tokenized shares, ETFs and gold issued by Backed as xStocks. Backed says each token is backed by the real asset held by a custodian; you hold a claim on Backed, not the asset. xStocks are not offered in every country, for example not to US persons; check that you may hold them where you live.</p>
+          <label class="jx-consent hidden" id="j-rwa-consent"><input type="checkbox" id="j-rwa-ok"> I am not a US person, and I may hold xStocks where I live.</label>
           <div class="jx-box">
             <div class="jx-top"><span class="jx-k">You pay</span><button class="jx-max" id="j-max" type="button">Max</button></div>
             <div class="jx-row"><input type="text" class="jx-amt" id="j-amt" inputmode="decimal" autocomplete="off" placeholder="0" aria-label="Amount to pay"><select class="jx-tok" id="j-from" aria-label="Token to pay"></select></div>
@@ -436,7 +439,7 @@
             <div class="jx-top"><span class="jx-k">You receive</span></div>
             <div class="jx-row"><output class="jx-amt jx-est" id="j-out">0</output><select class="jx-tok" id="j-to" aria-label="Token to receive"></select></div>
             <input type="text" id="j-mint" class="jx-mint hidden" spellcheck="false" autocomplete="off" placeholder="Paste the token mint address" aria-label="Token mint address">
-            <p class="jx-sub" id="j-min"></p>
+            <p class="jx-sub" id="j-min"></p><p class="jx-sub hidden" id="j-rwa-px"></p>
           </div>
           <div class="jx-meta">
             <div><span>Route</span><b id="j-route">Jupiter</b></div>
