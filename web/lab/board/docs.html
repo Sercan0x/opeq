@@ -36,6 +36,8 @@
   <ul>
     <li><a href="#multisig">Multisig</a></li>
     <li><a href="#bridge">Bridge</a></li>
+    <li><a href="#token-check">Token check</a></li>
+    <li><a href="#rwa">Tokenized stocks (RWA)</a></li>
     <li><a href="#evm-swap">EVM swap</a></li>
     <li><a href="#stake">SOL staking</a></li>
     <li><a href="#vault">Bitcoin quantum vault</a></li>
@@ -215,6 +217,18 @@
       <tr><th scope="row">Solana program</th><td class="addr">99vQwtBwYtrqqD9YSXbdum3KBdxPAVxYTaQ3cfnJSrN2</td></tr>
     </tbody>
   </table>
+
+  <h2 id="token-check">Token check</h2>
+  <p>Before a Solana swap, the wallet shows a card about the token you are buying: green, yellow or red, in plain words. It reads the token's mint and freeze authority and its Token-2022 extensions on chain, gets prices, pool liquidity and holder concentration from CoinGecko through rpc.opeq.io, and cross-checks prices with Jupiter. When the two disagree, the worse answer wins. A swap that pays 25% or more below a fresh CoinGecko price is refused; from 3% the card warns.</p>
+
+  <h2 id="rwa">Tokenized stocks (RWA)</h2>
+  <p>The swap has a second tab for tokenized stocks: <b>RWA (xStocks)</b> in the Solana swap and <b>RWA (Robinhood)</b> in the Robinhood Chain swap. They are bought and sold like any token, with the same hash-based signature. The first purchase asks you once to confirm that you are not a US person and may hold tokenized stocks where you live.</p>
+  <dl class="list">
+    <div><dt>xStocks on Solana</dt><dd>Fourteen Token-2022 tokens issued by Backed, such as Tesla, NVIDIA, Apple, the S&amp;P 500 and gold, swapped through Jupiter. Each mint address is pinned in the wallet, and its mint, freeze and delegate authorities must match Backed's keys on chain, or the wallet will not buy it.</dd></div>
+    <div><dt>Robinhood stock tokens</dt><dd>Nineteen tokens on Robinhood Chain, such as Tesla, NVIDIA, Apple, the S&amp;P 500 and Nasdaq 100, swapped on Uniswap. They are tokenized debt securities issued by Robinhood Assets (Jersey) Limited. Each address comes from Robinhood's stock token factory and is pinned; before a swap the wallet checks the token's code and the issuer's pause and block lists on both network sources.</dd></div>
+    <div><dt>Price check</dt><dd>Robinhood stock tokens are compared with each token's Chainlink price, read from both network sources, and a buy 10% or more below a price less than four days old is refused. xStocks go through the token check with CoinGecko prices.</dd></div>
+    <div><dt>What you hold</dt><dd>A claim on the issuer, not the share itself, with no voting rights. The issuer can mint, freeze or pause, move or burn balances, and adjust balances for dividends and splits. Both products are not offered to US persons and are restricted in some other countries.</dd></div>
+  </dl>
 
   <h2 id="evm-swap">EVM swap</h2>
   <p>Swap the network's coin, a dollar stablecoin and tokens you added on Ethereum, Base, Arbitrum, Robinhood Chain, BNB Chain and Elysium with the <b>Swap</b> tab on each network. The stablecoin is USDC on Ethereum, Base, Arbitrum and Elysium, USDG (Global Dollar, issued by Paxos) on Robinhood Chain, and USDT on BNB Chain, where it has the deepest Uniswap pool. Elysium's Uniswap pools are still small, so the review warns when an amount moves the price. Swaps go through Uniswap v3; OPEQ takes no fee.</p>
@@ -458,7 +472,7 @@ execute(id, calls)        setOwners / setThreshold
 
   <h2 id="roadmap">Roadmap</h2>
   <div class="road">
-      <div><h4 class="mono">done</h4><ul><li>On-chain program</li><li>Any-program CPI, tokens, Jupiter swaps</li><li>Rekey, quantum-safe upgrades</li><li>24 recovery words</li><li>Repeated internal security reviews</li><li>Chrome extension</li><li>USB edition for Windows</li><li>EVM: Ethereum, Base, Arbitrum, Robinhood Chain, Ink, BNB Chain, Elysium</li><li>Multisig on Solana and EVM</li><li>Bridge between Solana and EVM</li><li>Swaps on EVM through Uniswap</li><li>SDK on npm: @opeqlabs/sdk</li><li>Bitcoin: one-time addresses, ownership seals, quantum tripwire</li><li>Bitcoin quantum vault, Find my vaults, vault backups</li><li>OPEQ lock for Safe and Squads</li><li>Quantum-resistant SOL staking</li><li>Agent wallets with x402</li><li>OPEQ Scan</li><li>OPEQ Quantum Explorer</li><li>DOKO trading agents</li></ul></div>
+      <div><h4 class="mono">done</h4><ul><li>On-chain program</li><li>Any-program CPI, tokens, Jupiter swaps</li><li>Rekey, quantum-safe upgrades</li><li>24 recovery words</li><li>Repeated internal security reviews</li><li>Chrome extension</li><li>USB edition for Windows</li><li>EVM: Ethereum, Base, Arbitrum, Robinhood Chain, Ink, BNB Chain, Elysium</li><li>Multisig on Solana and EVM</li><li>Bridge between Solana and EVM</li><li>Swaps on EVM through Uniswap</li><li>Token check before every Solana swap</li><li>Tokenized stocks: xStocks on Solana, Robinhood stock tokens on Robinhood Chain</li><li>SDK on npm: @opeqlabs/sdk</li><li>Bitcoin: one-time addresses, ownership seals, quantum tripwire</li><li>Bitcoin quantum vault, Find my vaults, vault backups</li><li>OPEQ lock for Safe and Squads</li><li>Quantum-resistant SOL staking</li><li>Agent wallets with x402</li><li>OPEQ Scan</li><li>OPEQ Quantum Explorer</li><li>DOKO trading agents</li></ul></div>
       <div><h4 class="mono">next</h4><ul><li>More bridge routes</li><li>Android app</li><li>External audits</li><li>Upgrade governance: timelock or an immutable program</li></ul></div>
       <div><h4 class="mono">later</h4><ul><li>SDK: multisig support</li><li>Falcon signatures once SIMD-0416 lands</li></ul></div>
     </div>
