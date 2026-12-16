@@ -236,7 +236,10 @@
           <div class="card hidden" id="e-sw">
         <h2 class="silk"><span>PCIE_5</span><b>swap</b></h2>
         <p class="hint">Swap on Uniswap. The wallet builds the swap itself and the tokens come back to this account.</p>
-        <p class="hint hidden" id="es-none"></p><div id="es-form"><label class="f" for="es-in">You pay</label><select id="es-in"></select>
+        <div class="jx-mode hidden" id="es-mode" role="tablist" aria-label="What to swap"><button type="button" role="tab" data-mode="tokens" aria-selected="true">Tokens</button><button type="button" role="tab" data-mode="rwa" aria-selected="false">RWA (Robinhood)</button></div>
+      <p class="hint jx-rwa hidden" id="es-rwa">Robinhood stock tokens: tokenized debt securities issued by Robinhood Assets (Jersey) Limited that track US shares and ETFs. They give economic exposure only, not the shares themselves. Not offered to US persons and restricted in other countries including Canada, the UK and Switzerland; check that you may hold them where you live.</p>
+      <label class="jx-consent hidden" id="es-consent"><input type="checkbox" id="es-rwa-ok"> I am not a US person, and I may hold tokenized stocks where I live.</label>
+      <p class="hint hidden" id="es-none"></p><div id="es-form"><label class="f" for="es-in">You pay</label><select id="es-in"></select>
         <div class="row tight"><button class="btn btn-line btn-sm" id="es-flip" type="button">Flip</button></div>
         <label class="f" for="es-out">You receive</label><select id="es-out"></select>
         <label class="f" for="es-amt">Amount</label><input type="text" id="es-amt" inputmode="decimal" autocomplete="off" placeholder="0.01">
@@ -450,7 +453,7 @@
           <p class="hint hidden" id="pre-swap">Activate the wallet first to swap.</p><div id="j-box" class="jx hidden">
           <div class="jx-mode hidden" id="j-mode" role="tablist" aria-label="What to buy"><button type="button" role="tab" data-mode="tokens" aria-selected="true">Tokens</button><button type="button" role="tab" data-mode="rwa" aria-selected="false">RWA (xStocks)</button></div>
           <p class="hint jx-rwa hidden" id="j-rwa">Tokenized shares, ETFs and gold issued by Backed as xStocks. Backed says each token is backed by the real asset held by a custodian; you hold a claim on Backed, not the asset. xStocks are not offered in every country, for example not to US persons; check that you may hold them where you live.</p>
-          <label class="jx-consent hidden" id="j-rwa-consent"><input type="checkbox" id="j-rwa-ok"> I am not a US person, and I may hold xStocks where I live.</label>
+          <label class="jx-consent hidden" id="j-rwa-consent"><input type="checkbox" id="j-rwa-ok"> I am not a US person, and I may hold tokenized stocks where I live.</label>
             <div class="jx-box">
               <div class="jx-top"><span class="jx-k">You pay</span><button class="jx-max" id="j-max" type="button">Max</button></div>
               <div class="jx-row"><input type="text" class="jx-amt" id="j-amt" inputmode="decimal" autocomplete="off" placeholder="0" aria-label="Amount to pay"><select class="jx-tok" id="j-from" aria-label="Token to pay"></select></div>

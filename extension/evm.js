@@ -8,6 +8,7 @@ import * as SF from "./safeui.js";
 import * as BR from "./bridge.js";
 import * as SW from "./evmswap.js";
 import { UNI } from "./lib/uniswap.js";
+import * as HS from "./lib/hoodstocks.js";
 import { balRow, held, repaint } from "./balrow.js";
 import { b58encode } from "./lib/solana.js";
 import { factoryAddress as msFactoryAddress } from "./lib/evmmultisig.js";
@@ -264,12 +265,13 @@ async function refreshTokens() {
     const row = document.createElement("div"); row.className = "tok";
     const left = document.createElement("div");
     const pinned = t.address === pin;
-    const nm = document.createElement("b"); nm.textContent = pinned ? UNI[c.id].stableSymbol : `${t.symbol} (unverified)`;
+    const st = c.id === HS.CHAIN ? HS.stockOf(t.address) : null;
+    const nm = document.createElement("b"); nm.textContent = pinned ? UNI[c.id].stableSymbol : st ? `${st.symbol}, ${st.name} (Robinhood stock token)` : `${t.symbol} (unverified)`;
     const m = document.createElement("span"); m.className = "mint mono"; m.textContent = t.stale ? `${t.address} (balance not refreshed, try again in a minute)` : t.address;
     left.append(nm, m);
     const right = document.createElement("div"); right.className = "mono amt"; right.textContent = amt;
     row.append(left, right); box.append(row);
-    opt(t.address, pinned ? `${UNI[c.id].stableSymbol} (${amt})` : `${t.symbol} ${t.address.slice(0, 6)}…${t.address.slice(-4)} (${amt})`);
+    opt(t.address, pinned ? `${UNI[c.id].stableSymbol} (${amt})` : st ? `${st.symbol}, ${st.name} (${amt})` : `${t.symbol} ${t.address.slice(0, 6)}…${t.address.slice(-4)} (${amt})`);
   }
   if ([...sel.options].some((o) => o.value === keep)) sel.value = keep;
   repaint();
@@ -287,7 +289,7 @@ async function editAgents(c, fn) {
   const next = fn(await loadAgents(c));
   try { await chrome.storage.local.set({ [agKey(c)]: next.slice(0, AG_MAX * 2) }); } catch {}
 }
-const tokName = (a, c = chain) => { const t = tokens.find((x) => x.address === a); const pin = UNI[c.id] && UNI[c.id].stable === a; return pin ? UNI[c.id].stableSymbol : t ? `${t.symbol} (unverified)` : `token ${a.slice(0, 6)}…${a.slice(-4)}`; };
+const tokName = (a, c = chain) => { const t = tokens.find((x) => x.address === a); const pin = UNI[c.id] && UNI[c.id].stable === a; const st = c.id === HS.CHAIN ? HS.stockOf(a) : null; return pin ? UNI[c.id].stableSymbol : st ? `${st.symbol} (Robinhood stock token)` : t ? `${t.symbol} (unverified)` : `token ${a.slice(0, 6)}…${a.slice(-4)}`; };
 
 async function refreshAgents() {
   const c = chain;
@@ -662,6 +664,17 @@ export function init(api) {
       refreshMain: () => refresh(),
       log: (t, k) => ui.log(t, k),
       tokens: () => loadTokens(),
+      addToken: async (cc, a) => {
+        const key = `opeq:evm-tokens:${cc.vaultId}:${cc.id}`;
+        let list = [];
+        try { list = (await chrome.storage.local.get(key))[key]; } catch {}
+        list = (Array.isArray(list) ? list : []).filter((x) => typeof x === "string" && /^0x[0-9a-f]{40}$/.test(x));
+        if (list.includes(a)) return true;
+        if (list.length >= TOK_MAX) return false;
+        try { await chrome.storage.local.set({ [key]: [...list, a] }); } catch { return false; }
+        if (cc === chain) refreshTokens().catch(() => {});
+        return true;
+      },
       onChain: (f) => { swapPaint = f; },
     });
   }

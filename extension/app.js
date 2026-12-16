@@ -781,7 +781,7 @@ function swapInputs() {
 }
 
 let swapMode = "tokens";
-const RWA_CONSENT = "opeq:rwa-consent-v1";
+const RWA_CONSENT = "opeq:rwa-consent-v2";
 const rwaConsented = () => { try { return localStorage.getItem(RWA_CONSENT) === "1"; } catch { return false; } };
 function paintConsent() {
   const box = $("j-rwa-consent");
