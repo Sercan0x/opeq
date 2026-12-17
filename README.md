@@ -5,7 +5,7 @@
 
 # opeq
 
-Wallets built to resist quantum computers, on Solana and on Ethereum, Base, Arbitrum, Robinhood Chain, Ink, BNB Chain and Elysium.
+Wallets built to resist quantum computers, on Solana and on Ethereum, Base, Arbitrum, Robinhood Chain, Ink, BNB Chain and Elysium, plus a Bitcoin wallet and a Bitcoin quantum vault.
 
 [![npm @opeqlabs/sdk](https://img.shields.io/npm/v/@opeqlabs/sdk?label=%40opeqlabs%2Fsdk&color=3ad0ff&logo=npm)](https://www.npmjs.com/package/@opeqlabs/sdk)
 
@@ -24,6 +24,10 @@ The wallet runs as a Chrome extension, from a USB stick on Windows, and soon on 
 - **Token Check and dollar values** on Solana, from CoinGecko data: before you buy a token, the swap screen tells you in plain words whether its creator can mint more or freeze it, how much money sits in its pools, how old they are, how concentrated the holders are and whether the price you get is far from the market. See [Token Check](#token-check-coingecko).
 - **RWA (xStocks)** in the Solana swap: tokenized shares, ETFs and gold issued by Backed (Tesla, NVIDIA, Apple, Microsoft, Alphabet, Amazon, Meta, S&P 500, Nasdaq 100, Coinbase, Circle, Robinhood, Strategy, Gold), bought with the same quantum-resistant signature. Each mint is pinned in `web/lib/stocks.js` and checked on chain against Backed's issuer keys; the token check explains that you hold a claim on Backed and that xStocks are not offered to US persons, and the wallet asks once for that confirmation.
 - **RWA (Robinhood)** in the Robinhood Chain swap: 19 Robinhood stock tokens (Tesla, NVIDIA, Apple, Microsoft, Alphabet, Amazon, Meta, S&P 500, Nasdaq 100, Coinbase, Palantir, AMD, Micron, Intel, Circle, GameStop, silver, oil and short Treasuries) on Uniswap, signed with the same quantum-resistant key. Each token address comes from Robinhood's stock token factory and is pinned in `web/lib/hoodstocks.js`; before a swap the wallet checks the proxy code and the issuer's pause and block lists on two network sources, and compares the price with each token's Chainlink feed. It only buys stock tokens with ETH, USDG or another stock token, and refuses a buy that pays 10% or more below a Chainlink price that is less than four days old; sells and stale prices get a warning instead.
+- **SOL staking** with any validator, where the stake account's stake and withdraw rights both belong to the OPEQ account, so no Ed25519 key can unstake or withdraw it.
+- **Bitcoin quantum vault (beta):** lock bitcoin behind hash puzzles instead of a key, on Bitcoin as it runs today, with Espresso Systems' PQSB SegWit design with pins at 88 bits (Standard) or 96 bits (Strong). Withdrawals are solved on your own graphics card before the coins go in; Find my vaults restores a vault from the words alone. See [docs/quantum-v4.md](docs/quantum-v4.md).
+- **OPEQ Scan** ([opeq.io/scan](https://opeq.io/scan)): paste a Solana or EVM address and see how much sits behind a public key a large quantum computer could break.
+- **Quantum Explorer** ([explorer.opeq.io](https://explorer.opeq.io)): every hash-puzzle lock and spend on Bitcoin and signet, each script matched to its published design and run through Bitcoin's script rules in the browser.
 - **AI agents** that pay for services over x402 from the wallet, up to an allowance the token program enforces on chain.
 - **DOKO**, futures trading agents you build by talking to your own Claude and run with paper money. See [DOKO](#doko-trading-agents-beta).
 - **An SDK** for developers: [`@opeqlabs/sdk`](https://www.npmjs.com/package/@opeqlabs/sdk) (see `sdk/`).
