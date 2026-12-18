@@ -248,7 +248,20 @@
         <div class="row"><button class="btn btn-solid" id="eb-go" type="button">Review bridge</button></div>
         <p class="hint" id="eb-st" role="status"></p>
       </div>
-    <div class="card hidden" id="e-tokpane"><div class="toks ev-toks" id="e-toks"></div><details class="ev-more"><summary>Add a token</summary>
+    <div class="card hidden" id="e-tokpane"><div class="toks ev-toks" id="e-toks"></div><div class="nft-box hidden" id="en-box">
+          <h3 class="silk"><span>GPU</span><b>NFTs</b></h3>
+          <div class="nft-grid" id="en-grid"></div>
+          <p class="hint" id="en-st" role="status"></p>
+          <button class="btn btn-line btn-sm hidden" id="en-more" type="button"></button>
+          <p class="hint nft-warn hidden" id="en-warn">Hidden NFTs are mostly spam. Many ask you to visit a site to claim a prize; those sites steal wallets. Never visit them.</p>
+          <div class="nft-send hidden" id="en-send">
+            <p class="nft-pick" id="en-pick"></p>
+            <label class="f" for="en-to">Send this NFT to</label><input type="text" id="en-to" spellcheck="false" autocomplete="off" placeholder="0x…">
+            <div class="hidden" id="en-amt-row"><label class="f" for="en-amt">How many</label><input type="text" id="en-amt" inputmode="numeric" autocomplete="off" value="1"></div>
+            <div class="row"><button class="btn btn-solid" id="en-go" type="button">Sign and send</button></div>
+            <p class="ok" id="en-ok"></p><p class="err" id="en-err" role="alert"></p>
+          </div>
+        </div><details class="ev-more"><summary>Add a token</summary>
         <label class="f" for="e-tok">Token contract address</label><input type="text" id="e-tok" spellcheck="false" autocomplete="off" placeholder="0x…">
         <div class="row"><button class="btn btn-line btn-sm" id="e-tok-go" type="button">Add token</button></div>
       </details>
@@ -465,7 +478,21 @@
       </div>
       <div class="pane hidden" role="tabpanel" id="pane-tokens" aria-labelledby="tab-tokens">
         <p class="hint hidden" id="pre-tok">Activate the wallet first. Your tokens will show here.</p><div id="w-tokens-box"><div id="t-list" class="toks"></div></div>
-        <div id="w-more">
+        <div class="nft-box hidden" id="nf-box">
+            <h3 class="silk"><span>GPU</span><b>NFTs</b></h3>
+            <div class="nft-grid" id="nf-grid"></div>
+            <p class="hint" id="nf-st" role="status"></p>
+            <button class="btn btn-line btn-sm hidden" id="nf-more" type="button"></button>
+            <p class="hint nft-warn hidden" id="nf-warn">Hidden NFTs are mostly spam. Many ask you to visit a site to claim a prize; those sites steal wallets. Never visit them.</p>
+            <div class="nft-send hidden" id="nf-send">
+              <p class="nft-pick" id="nf-pick"></p>
+              <p class="hint hidden" id="nf-why"></p>
+              <div id="nf-form"><label class="f" for="nf-to">Send this NFT to</label><input type="text" id="nf-to" spellcheck="false" autocomplete="off" placeholder="Solana address">
+              <div class="row"><button class="btn btn-solid" id="nf-go" type="button">Sign and send</button></div></div>
+              <p class="ok" id="nf-ok"></p><p class="err" id="nf-err" role="alert"></p>
+            </div>
+          </div>
+          <div id="w-more">
           <label class="f" for="t-sel">Send token</label><select id="t-sel"></select>
           <label class="f" for="t-to">To address</label><input type="text" id="t-to" spellcheck="false" autocomplete="off">
           <label class="f" for="t-amt">Amount</label><input type="text" id="t-amt" inputmode="decimal" autocomplete="off">

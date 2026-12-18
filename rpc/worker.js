@@ -359,12 +359,170 @@ async function tokenCheck(request, env, origin) {
   return new Response(text, { headers: { ...cors(origin), "content-type": "application/json" } });
 }
 
+const NFT_EVM = new Set(["1", "8453", "42161", "4663", "56", "99901"]);
+const NFT_IMG_HOSTS = new Set(["cdn.helius-rpc.com", "nft-cdn.alchemy.com", "nft2-cdn.alchemy.com", "res.cloudinary.com"]);
+const NFT_IMG_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif"]);
+const NFT_IMG_MAX = 700000;
+const EVM_ADDR = /^0x[0-9a-fA-F]{40}$/;
+const clean = (v, n) => (typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f-\u009f­؜​-‏‪-‮⁠-⁩﻿]/g, "").trim().slice(0, n) : "");
+
+function imgUrl(u) {
+  if (typeof u !== "string" || u.length > 2048) return null;
+  let x;
+  try { x = new URL(u); } catch { return null; }
+  if (x.protocol !== "https:" || !NFT_IMG_HOSTS.has(x.hostname) || x.username || x.password || x.port) return null;
+  if (x.hostname === "res.cloudinary.com" && !/^\/alchemyapi\/image\/upload\/(?:thumbnailv2|convert-png)\//.test(x.pathname)) return null;
+  if (x.hostname === "cdn.helius-rpc.com") {
+    const m = /^\/cdn-cgi\/image\/[^/]*\/(https:\/\/[^\s?#]+)$/.exec(x.pathname);
+    if (x.search || x.hash) return null;
+    if (!m) return null;
+    return `https://cdn.helius-rpc.com/cdn-cgi/image/width=256,format=jpeg/${m[1]}`;
+  }
+  return x.toString();
+}
+
+function solKind(a) {
+  const c = a.compression && a.compression.compressed === true;
+  if (c) return "cnft";
+  if (a.interface === "MplCoreAsset") return "core";
+  if (a.interface === "ProgrammableNFT") return "pnft";
+  if (a.interface === "V1_NFT" || a.interface === "V2_NFT" || a.interface === "LEGACY_NFT") return "nft";
+  return "other";
+}
+
+async function solNfts(env, owner, page) {
+  const up = upstreams(env).find((u) => /helius-rpc\.com/.test(u));
+  if (!up) return null;
+  const res = await fetch(up, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getAssetsByOwner", params: { ownerAddress: owner, page, limit: 100, sortBy: { sortBy: "recent_action", sortDirection: "desc" }, displayOptions: { showFungible: false, showCollectionMetadata: true } } }) });
+  if (!res.ok) return null;
+  const j = await res.json().catch(() => null);
+  const r = j && j.result;
+  if (!r || !Array.isArray(r.items)) return null;
+  const items = [];
+  for (const a of r.items) {
+    if (!a || typeof a.id !== "string" || !B58.test(a.id) || a.burnt === true) continue;
+    const meta = (a.content && a.content.metadata) || {};
+    const grp = Array.isArray(a.grouping) ? a.grouping.find((g) => g && g.group_key === "collection" && typeof g.group_value === "string" && B58.test(g.group_value)) : null;
+    const file = a.content && Array.isArray(a.content.files) ? a.content.files.find((f) => f && typeof f.cdn_uri === "string") : null;
+    items.push({
+      id: a.id, kind: solKind(a), name: clean(meta.name, 64), symbol: clean(meta.symbol, 16),
+      collection: grp ? grp.group_value : null, collectionName: grp && grp.collection_metadata ? clean(grp.collection_metadata.name, 64) : "",
+      image: file ? imgUrl(file.cdn_uri) : null,
+      frozen: !!(a.ownership && a.ownership.frozen), delegated: !!(a.ownership && a.ownership.delegated),
+      tokenProgram: a.token_info && typeof a.token_info.token_program === "string" && B58.test(a.token_info.token_program) ? a.token_info.token_program : null,
+    });
+  }
+  return { items, next: r.items.length === 100 ? page + 1 : null };
+}
+
+function alchemyNft(env, chain) {
+  for (const u of evmUpstreams(env, chain)) {
+    const m = /^https:\/\/([a-z0-9-]+)\.g\.alchemy\.com\/v2\/([A-Za-z0-9_-]+)$/.exec(u);
+    if (m) return `https://${m[1]}.g.alchemy.com/nft/v3/${m[2]}`;
+  }
+  return null;
+}
+
+async function evmNfts(env, chain, owner, pageKey) {
+  const base = alchemyNft(env, chain);
+  if (!base) return null;
+  const q = new URLSearchParams({ owner, withMetadata: "true", pageSize: "100" });
+  if (pageKey) q.set("pageKey", pageKey);
+  const res = await fetch(`${base}/getNFTsForOwner?${q}`, { headers: { accept: "application/json" } });
+  if (!res.ok) return null;
+  const j = await res.json().catch(() => null);
+  if (!j || !Array.isArray(j.ownedNfts)) return null;
+  const items = [];
+  for (const n of j.ownedNfts) {
+    const c = n && n.contract;
+    if (!c || !EVM_ADDR.test(c.address || "") || typeof n.tokenId !== "string" || !/^\d{1,78}$/.test(n.tokenId)) continue;
+    const kind = n.tokenType === "ERC721" ? "erc721" : n.tokenType === "ERC1155" ? "erc1155" : null;
+    if (!kind) continue;
+    const img = n.image || {};
+    items.push({
+      id: `${c.address.toLowerCase()}:${n.tokenId}`, contract: c.address.toLowerCase(), tokenId: n.tokenId, kind,
+      name: clean(n.name, 64), collectionName: clean((n.collection && n.collection.name) || (c.openSeaMetadata && c.openSeaMetadata.collectionName) || c.name, 64),
+      balance: typeof n.balance === "string" && /^\d{1,30}$/.test(n.balance) ? n.balance : "1",
+      image: imgUrl(img.thumbnailUrl), spam: c.isSpam === true,
+    });
+  }
+  return { items, next: typeof j.pageKey === "string" && j.pageKey.length <= 512 ? j.pageKey : null };
+}
+
+async function nfts(request, env, origin) {
+  const g = gate(origin, request);
+  if (g) return g;
+  const { body, err } = await readJson(request, origin, 2048);
+  if (err) return err;
+  if (Object.keys(body).some((k) => !["net", "owner", "page"].includes(k))) return fail(origin, 400, -32600, "nft request not allowed");
+  const net = String(body.net || ""), owner = body.owner;
+  const sol = net === "solana";
+  if (!sol && !NFT_EVM.has(net)) return fail(origin, 400, -32602, "NFTs are not served for this network");
+  if (typeof owner !== "string" || !(sol ? B58.test(owner) : EVM_ADDR.test(owner))) return fail(origin, 400, -32602, "bad owner address");
+  const page = body.page === undefined || body.page === null ? null : body.page;
+  if (sol ? !(page === null || (Number.isSafeInteger(page) && page >= 1 && page <= 50)) : !(page === null || (typeof page === "string" && page.length <= 512 && /^[A-Za-z0-9_\-=:.+/]+$/.test(page)))) return fail(origin, 400, -32602, "bad page");
+  if (await ipLimited(env, request, "nft", 30)) return fail(origin, 429, -32005, "too many NFT requests, wait a minute");
+  const key = new Request(`https://rpc.opeq.io/cache/nft/${net}/${sol ? owner : owner.toLowerCase()}/${encodeURIComponent(String(page || ""))}`);
+  const hit = await caches.default.match(key);
+  if (hit) return new Response(hit.body, { headers: { ...cors(origin), "content-type": "application/json" } });
+  let out = null;
+  try { out = sol ? await solNfts(env, owner, page || 1) : await evmNfts(env, net, owner.toLowerCase(), page); } catch { out = null; }
+  if (!out) return fail(origin, 502, -32603, "NFTs are not available right now");
+  const text = JSON.stringify(out);
+  await caches.default.put(key, new Response(text, { headers: { "content-type": "application/json", "cache-control": "max-age=30" } }));
+  return new Response(text, { headers: { ...cors(origin), "content-type": "application/json" } });
+}
+
+async function readBytes(res, max) {
+  if (!res.body) return new Uint8Array(0);
+  const reader = res.body.getReader();
+  const parts = [];
+  let n = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    n += value.byteLength;
+    if (n > max) { await reader.cancel().catch(() => {}); return null; }
+    parts.push(value);
+  }
+  const all = new Uint8Array(n);
+  let o = 0;
+  for (const p of parts) { all.set(p, o); o += p.byteLength; }
+  return all;
+}
+
+async function nftImage(request, env, origin) {
+  const g = gate(origin, request);
+  if (g) return g;
+  const { body, err } = await readJson(request, origin, 4096);
+  if (err) return err;
+  const u = imgUrl(body.u);
+  if (!u || Object.keys(body).length !== 1) return fail(origin, 400, -32602, "image not allowed");
+  if (await ipLimited(env, request, "nimg", 240)) return fail(origin, 429, -32005, "too many image requests, wait a minute");
+  const key = new Request(`https://rpc.opeq.io/cache/nimg/${encodeURIComponent(u)}`);
+  let res = await caches.default.match(key);
+  if (!res) {
+    try { res = await fetch(u, { headers: { accept: "image/png,image/jpeg,image/gif,image/webp,image/avif" }, redirect: "manual" }); } catch { res = null; }
+    if (!res || res.status !== 200) return fail(origin, 502, -32603, "image not available");
+    const type = (res.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+    if (!NFT_IMG_TYPES.has(type) || Number(res.headers.get("content-length") || 0) > NFT_IMG_MAX) return fail(origin, 415, -32603, "image type not allowed");
+    const buf = await readBytes(res, NFT_IMG_MAX);
+    if (!buf) return fail(origin, 413, -32603, "image too large");
+    res = new Response(buf, { headers: { "content-type": type, "cache-control": "max-age=86400" } });
+    await caches.default.put(key, res.clone());
+  }
+  const type = res.headers.get("content-type");
+  return new Response(res.body, { headers: { ...cors(origin), "content-type": type } });
+}
+
 export default {
   async fetch(request, env) {
     const origin = request.headers.get("origin");
     const url = new URL(request.url);
     if (url.pathname === "/prices") return prices(request, env, origin);
     if (url.pathname === "/token-check") return tokenCheck(request, env, origin);
+    if (url.pathname === "/nfts") return nfts(request, env, origin);
+    if (url.pathname === "/nft-image") return nftImage(request, env, origin);
     const evm = /^\/evm\/(\d{1,10})$/.exec(url.pathname);
     if (url.pathname !== "/" && !evm) return fail(origin, 404, -32601, "not found");
     if (evm && !evmUpstreams(env, evm[1]).length) return fail(origin, 404, -32601, "network not served");

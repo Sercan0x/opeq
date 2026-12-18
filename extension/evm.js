@@ -7,6 +7,8 @@ import * as MSV from "./evmvault.js";
 import * as SF from "./safeui.js";
 import * as BR from "./bridge.js";
 import * as SW from "./evmswap.js";
+import * as NF from "./lib/nfts.js";
+import { nftView } from "./nftui.js";
 import { UNI } from "./lib/uniswap.js";
 import * as HS from "./lib/hoodstocks.js";
 import { balRow, held, repaint } from "./balrow.js";
@@ -132,6 +134,9 @@ export async function accountOn(chainId) {
 }
 
 function clearCard() {
+  if (nftUi) nftUi.clear();
+  nftKey = null;
+  if ($("en-send")) pickEvmNft(null);
   for (const id of ["e-main", "e-gas", "e-setup", "e-take", "e-send", "e-rekey", "e-last", "e-load", "e-rw", ...["e-dock", "e-tokpane", "e-keys", "e-mspane"].filter((x) => $(x)), ...($("e-br") ? ["e-br"] : []), ...($("e-sw") ? ["e-sw"] : [])]) hide(id, true);
   if ($("es-st")) { $("es-st").textContent = ""; $("es-amt").value = ""; }
   $("e-bal").textContent = $("e-state").textContent = "…";
@@ -233,8 +238,46 @@ async function refresh() {
   if (p) $("e-pend-text").textContent = `A transfer you signed may still go through until ${new Date(p.deadline * 1000).toLocaleTimeString()}. New sends wait until it confirms, that time passes, or you cancel it.`;
   $("e-rw-text").textContent = `${s.left} signatures left on this network's key tree. Rekey soon, it takes one transaction.`;
   await refreshTokens();
+  if (c === chain) refreshNfts().catch(() => {});
   if (c === chain) await MSV.refresh(s.state === "ready").catch((e) => { $("e-err").textContent = e.message; });
   if (c === chain) await SF.refresh(s.state === "ready").catch((e) => { $("e-err").textContent = e.message; });
+}
+
+let nftUi = null, nftKey = null, nftAt = 0;
+function pickEvmNft(x) {
+  hide("en-send", !x);
+  $("en-ok").textContent = $("en-err").textContent = "";
+  if (!x) return;
+  $("en-pick").textContent = x.collectionName && x.collectionName !== NF.label(x) ? `${NF.label(x)}, ${x.collectionName}` : NF.label(x);
+  hide("en-amt-row", !(x.kind === "erc1155" && x.balance > 1n));
+  $("en-amt").value = "1";
+}
+
+async function refreshNfts(force = false) {
+  const c = chain, box = $("en-box");
+  if (!box) return;
+  const on = !!c && !!NET.mainnet && !!NET.prices && NF.EVM_NETS.has(c.id) && !!status && status.state === "ready";
+  hide("en-box", !on);
+  if (!on) return;
+  if (!nftUi) nftUi = nftView({ grid: $("en-grid"), more: $("en-more"), status: $("en-st"), warn: $("en-warn"), base: NET.prices, onPick: pickEvmNft });
+  const key = `${c.id}:${c.account}`;
+  if (nftKey !== key) { nftUi.clear(); pickEvmNft(null); }
+  else if (!force && Date.now() - nftAt < 60000) return;
+  nftKey = key; nftAt = Date.now();
+  nftUi.loading();
+  try {
+    const all = [];
+    let page = null;
+    for (let i = 0; i < 3; i++) {
+      const r = await NF.fetchNfts(NET.prices, c.id, c.account, page);
+      all.push(...r.items);
+      if (!r.next) break;
+      page = r.next;
+    }
+    if (chain === c) nftUi.set(all);
+  } catch (e) {
+    if (chain === c) { nftUi.failed(e.message); nftAt = 0; }
+  }
 }
 
 const tokMeta = new Map();
@@ -575,6 +618,46 @@ function bind() {
     if (v > 0n && !known.some((x) => x.agent === agent && x.token === token) && known.length >= AG_MAX) throw new Error(`at most ${AG_MAX} agents per network; remove one first`);
     await setAllowance(agent, token, v, shown);
     $("ea-amt").value = ""; $("ea-addr").value = "";
+  }));
+  if ($("en-go")) $("en-go").addEventListener("click", () => ui.guard("en-err", "en-ok", async () => {
+    const c = chain;
+    const x = nftUi && nftUi.picked();
+    if (!c || !x || nftKey !== `${c.id}:${c.account}`) throw new Error("pick an NFT first");
+    const to = checkAddress($("en-to").value);
+    if (to === x.contract) throw new Error("that is the NFT's own contract. NFTs sent there are usually lost for good. Use the receiver's wallet address");
+    await lookalike(to);
+    const warn = await recipient(to);
+    let amount = 1n;
+    if (x.kind === "erc1155") {
+      const t = $("en-amt").value.trim();
+      if (!/^\d{1,30}$/.test(t) || BigInt(t) < 1n) throw new Error("enter how many to send, a whole number");
+      amount = BigInt(t);
+    }
+    const call = NF.evmTransfer(x, c.account, to, amount);
+    const inner = await c.callsGas([call]);
+    const s = await c.status();
+    if (s.state !== "ready") throw new Error("set up this network first");
+    const name = NF.label(x);
+    const title = `Send ${x.kind === "erc1155" && amount > 1n ? `${amount} × ` : ""}${name} on ${c.chain.name}`;
+    const rows = [["NFT contract", x.contract, true], ["Token ID", x.tokenId.toString(), true], ["To", to, true], ["Network fee", await feeText(EXEC_GAS + inner)]];
+    const notes = [{ text: "Signed with one quantum-resistant one-time key. The wallet tested this transfer on chain just now." }, { text: "An NFT cannot be taken back once it is sent. Check the address.", warn: true }];
+    if (x.spam || NF.looksSpam(x)) notes.push({ text: "This NFT looks like spam. Its contract may do things a normal NFT does not; never visit a site it names.", warn: true });
+    if (warn) notes.push({ text: warn, warn: true });
+    const top = await c.topupPlan(0n);
+    const calls = [call];
+    if (top) {
+      calls.push({ to: c.feeAddress, value: top, data: new Uint8Array(0) });
+      notes.push({ text: `Your gas key is running low, so this transaction also moves ${formatUnits(top, 18, 8)} ${c.chain.symbol} from your account to it for future network fees.` });
+    }
+    if (!(await ui.ask({ ...tag(), title, rows, notes }, "Send"))) return;
+    if (chain !== c) throw new Error("the network changed. Nothing was signed");
+    const res = await c.execute(calls, (h) => last(`${title} sent.`, h));
+    $("en-ok").textContent = title.replace(/^Send/, "sent");
+    last(`${title} confirmed.`, res.hash);
+    await remember(to);
+    $("en-to").value = "";
+    await refresh();
+    await refreshNfts(true);
   }));
   $("e-send-go").addEventListener("click", () => ui.guard("e-err", "e-ok", async () => {
     const asset = $("e-asset").value;

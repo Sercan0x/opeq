@@ -7,6 +7,8 @@ import { balRow, held, repaint } from "./balrow.js";
 import * as J from "./lib/jupiter.js";
 import * as PX from "./lib/prices.js";
 import * as XS from "./lib/stocks.js";
+import * as NF from "./lib/nfts.js";
+import { nftView } from "./nftui.js";
 import * as AG from "./lib/agent.js";
 import { feePayer } from "./feekey.js";
 import * as keep from "./keep.js";
@@ -509,7 +511,7 @@ async function refreshWallet() {
     $("w-left").textContent = String(left);
     renderDimms(left);
     rekeyWarn(inactive ? EXEC_LIMIT : left);
-    refreshTokens().catch((e) => log(`token list: ${e.message}`, "err", false));
+    refreshTokens().then(() => refreshNfts()).catch((e) => log(`token list: ${e.message}`, "err", false));
   } else {
     $("w-status").textContent = "not activated";
     $("w-state").textContent = "not active yet";
@@ -592,6 +594,44 @@ async function paintUsd() {
   box.textContent = `about ${PX.formatUsd(total)}${unpriced ? `, ${unpriced} token${unpriced > 1 ? "s" : ""} without a price` : ""}`;
   box.append(credit());
   box.classList.remove("hidden");
+}
+
+let nftUi = null, nftAt = 0, nftOwner = null;
+function pickNft(x) {
+  $("nf-send").classList.toggle("hidden", !x);
+  $("nf-ok").textContent = $("nf-err").textContent = "";
+  if (!x) return;
+  $("nf-pick").textContent = x.collectionName && x.collectionName !== NF.label(x) ? `${NF.label(x)}, ${x.collectionName}` : NF.label(x);
+  const why = NF.sendable(x);
+  $("nf-why").textContent = why || "";
+  $("nf-why").classList.toggle("hidden", !why);
+  $("nf-form").classList.toggle("hidden", !!why);
+}
+
+async function refreshNfts(force = false) {
+  const box = $("nf-box");
+  if (!box) return;
+  if (!NET.mainnet || !NET.prices || !session) { box.classList.add("hidden"); return; }
+  box.classList.remove("hidden");
+  if (!nftUi) nftUi = nftView({ grid: $("nf-grid"), more: $("nf-more"), status: $("nf-st"), warn: $("nf-warn"), base: NET.prices, onPick: pickNft });
+  const owner = session;
+  if (nftOwner !== owner) { nftUi.clear(); pickNft(null); }
+  else if (!force && Date.now() - nftAt < 60000) return;
+  nftAt = Date.now(); nftOwner = owner;
+  nftUi.loading();
+  try {
+    const all = [];
+    let page = null;
+    for (let i = 0; i < 3; i++) {
+      const r = await NF.fetchNfts(NET.prices, "solana", b58encode(owner.wallet), page);
+      all.push(...r.items);
+      if (!r.next) break;
+      page = r.next;
+    }
+    if (session === owner) nftUi.set(all);
+  } catch (e) {
+    if (session === owner) { nftUi.failed(e.message); nftAt = 0; }
+  }
 }
 
 async function refreshTokens() {
@@ -1359,6 +1399,53 @@ function initWallet() {
     await rememberTo(b58encode(to));
     $("t-amt").value = "";
     await refreshWallet();
+  }));
+  if ($("nf-go")) $("nf-go").addEventListener("click", () => guard("nf-err", "nf-ok", async () => {
+    needPayer();
+    const x = nftUi && nftUi.picked();
+    if (!x || nftOwner !== session) throw new Error("pick an NFT first");
+    const why = NF.sendable(x);
+    if (why) throw new Error(why);
+    const to = addrOf($("nf-to").value);
+    if (eq(to, session.wallet)) throw new Error("that is this wallet's own address");
+    await lookalike(b58encode(to));
+    const warn = await checkRecipient(to, true);
+    const asset = pubkey(x.id);
+    const acc = await rpc.account(asset);
+    if (!acc) throw new Error("this NFT is not on chain any more");
+    let inner, spend;
+    if (x.kind === "core") {
+      const d = acc.data;
+      if (!eq(acc.owner, NF.CORE) || d.length < 66 || d[0] !== 1) throw new Error("this NFT is not a Metaplex Core asset on chain");
+      if (!eq(d.slice(1, 33), session.wallet)) throw new Error("this NFT does not belong to this wallet on chain");
+      if (eq(to, asset) || (d[33] === 2 && eq(to, d.slice(34, 66)))) throw new Error("that is the NFT or its collection itself, not a wallet. An NFT sent there is lost for good");
+      if (d[33] > 2) throw new Error("this NFT has an update authority this wallet does not understand");
+      inner = [NF.coreTransfer(asset, d[33] === 2 ? d.slice(34, 66) : null, session.wallet, to)];
+      spend = 0n;
+    } else {
+      const prog = acc.owner;
+      if (!eq(prog, T.TOKEN) && !eq(prog, T.TOKEN22)) throw new Error("this NFT is not a token on chain");
+      const problem = NF.nftMintProblem(acc.data, eq(prog, T.TOKEN22));
+      if (problem) throw new Error(problem);
+      if (eq(to, asset)) throw new Error("that is the NFT's own mint address, not a wallet");
+      const t = tokens.find((y) => y.mint === x.id && y.amount >= 1n && eq(pubkey(y.program), prog));
+      if (!t) throw new Error("this NFT is not in this wallet's token accounts");
+      inner = [T.createAtaIdempotent(session.wallet, to, asset, prog), T.transferChecked(prog, pubkey(t.account), asset, T.ata(to, asset, prog), session.wallet, 1n, 0)];
+      spend = 2100000n;
+    }
+    const tables = await lookupTables();
+    const plan = await planTopup(inner, tables, spend);
+    const name = NF.label(x);
+    if (!(await ask({ tag: NET.mainnet ? "Solana mainnet, real funds" : "Solana devnet, test funds", title: `Send ${name}`,
+      rows: [["NFT", x.id, true], ["To", b58encode(to), true], ["Network fee", `about ${sol(await networkFee(CU_TOKEN))} SOL`]],
+      notes: notes(NF.looksSpam(x) ? "Warning: this NFT looks like spam. Never visit a site it names." : "", x.kind === "nft" ? "If the receiver has never held this NFT, your wallet also pays a token account rent of about 0.002 SOL." : "", plan.note, warn, "Warning: an NFT cannot be taken back once it is sent. Check the address.") }, "Send"))) return;
+    const sig = await run("signing the NFT transfer", inner, plan, { cu: CU_TOKEN, tables, spend });
+    $("nf-ok").textContent = `sent ${name}`;
+    log(`sent NFT ${name} to ${short(b58encode(to))}: ${sig}`, "ok");
+    await rememberTo(b58encode(to));
+    $("nf-to").value = "";
+    await refreshWallet();
+    await refreshNfts(true);
   }));
   if (NET.jupiter) {
     for (const id of ["j-from", "j-to"]) $(id).addEventListener("change", scheduleJup);
