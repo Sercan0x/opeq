@@ -142,6 +142,8 @@ function sync() {
   $("w-home-toks").classList.toggle("hidden", solOff || solUnknown || $("w-tokens-box").classList.contains("hidden"));
   meter($("w-meter"), solKeys().left, solKeys().limit);
   if ($("t-list") && $("t-list").parentElement !== $("w-home-list")) $("w-home-list").append($("t-list"));
+  if ($("nf-box") && $("w-home-nfts") && $("nf-box").parentElement !== $("w-home-nfts")) $("w-home-nfts").append($("nf-box"));
+  if ($("w-home-nfts")) $("w-home-nfts").classList.toggle("hidden", $("w-home-toks").classList.contains("hidden") || !$("nf-box") || $("nf-box").classList.contains("hidden"));
   if ($("evm-view")) {
     const eOff = $("e-dock").classList.contains("hidden");
     for (const b of $("e-edge").querySelectorAll("button")) setOff(b, eOff);
@@ -153,6 +155,8 @@ function sync() {
     $("e-home-ico").style.backgroundImage = getComputedStyle($("chain-ico")).backgroundImage;
     meter($("e-meter"), evmLeft());
     if ($("e-toks") && $("e-toks").parentElement !== $("e-home-list")) $("e-home-list").append($("e-toks"));
+    if ($("en-box") && $("e-home-nfts") && $("en-box").parentElement !== $("e-home-nfts")) $("e-home-nfts").append($("en-box"));
+    if ($("e-home-nfts")) $("e-home-nfts").classList.toggle("hidden", eOff || !$("en-box") || $("en-box").classList.contains("hidden"));
   }
   const left = evmOn() ? evmLeft() : solLeft();
   $("m-left").textContent = Number.isFinite(left) ? `${left} left` : "";
