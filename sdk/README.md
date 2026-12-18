@@ -20,6 +20,8 @@ npm install @opeqlabs/sdk
 
 Node.js 20 or later, or any current browser. In Node, use `FileStore`; in a browser, `IdbStore`. Both refuse to move a key counter backwards.
 
+On Node.js 26, use 26.15.1 or later. Earlier 26.x releases have a critical `JSON.parse` bug ([CVE-2026-143945](https://nodejs.org/en/blog/vulnerability/december-2026-json-parse-vulnerability)) that a malicious RPC server could use to crash your process, since the SDK parses RPC answers with it. Node.js 20, 22 and 24 are not affected.
+
 ## The one rule
 
 **A one-time key must never sign twice.** The SDK enforces this for you:
