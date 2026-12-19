@@ -30,6 +30,7 @@ export const EVM_CHAINS = Object.freeze({
   42161: Object.freeze({ chainId: 42161, name: "Arbitrum", symbol: "ETH", explorer: "https://arbiscan.io" }),
   4663: Object.freeze({ chainId: 4663, name: "Robinhood Chain", symbol: "ETH", explorer: "https://robinhoodchain.blockscout.com" }),
   57073: Object.freeze({ chainId: 57073, name: "Ink", symbol: "ETH", explorer: "https://explorer.inkonchain.com" }),
+  5042: Object.freeze({ chainId: 5042, name: "Arc", symbol: "USDC", explorer: "https://explorer.arc.io" }),
   56: Object.freeze({ chainId: 56, name: "BNB Chain", symbol: "BNB", explorer: "https://bscscan.com" }),
   99901: Object.freeze({ chainId: 99901, name: "Elysium", symbol: "HYPE", explorer: "https://elysium.kinetiq.xyz" }),
   84532: Object.freeze({ chainId: 84532, name: "Base Sepolia", symbol: "ETH", explorer: "https://sepolia.basescan.org" }),

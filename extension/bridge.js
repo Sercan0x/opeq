@@ -8,7 +8,7 @@ const CU_BRIDGE = 400000;
 const SOL_KEEP = 2000000n;
 const ERC20_DEPOSIT_GAS = 150000n;
 const POLL_MS = 4000, POLL_MAX = 75, CLEAR_MS = 20000;
-const NAME = { 1: "Ethereum", 8453: "Base", 42161: "Arbitrum", 4663: "Robinhood Chain", 57073: "Ink", 56: "BNB Chain", 99901: "Elysium", [R.SOLANA_ID]: "Solana" };
+const NAME = { 1: "Ethereum", 8453: "Base", 42161: "Arbitrum", 4663: "Robinhood Chain", 57073: "Ink", 56: "BNB Chain", 99901: "Elysium", 5042: "Arc", [R.SOLANA_ID]: "Solana" };
 
 
 const solCard = { gen: 0 }, evmCard = { gen: 0 };
@@ -211,6 +211,7 @@ export function initEvm(ctx) {
     if (s.state !== "ready") throw new Error("set up this network first");
     if (kind === "native") { if (s.bal < amount) throw new Error(`not enough ${R.ASSETS[from].native.symbol}: the account holds ${fmt(s.bal, 18)}`); }
     else { const t = await c.token(asset.address); if (t.balance < amount) throw new Error(`not enough USDC: the account holds ${fmt(t.balance, asset.decimals)}`); }
+    if (kind === "usdc" && R.NATIVE_TOKEN[from] && R.NATIVE_TOKEN[from].address === asset.address.toLowerCase() && s.bal < amount * R.NATIVE_TOKEN[from].scale + (await c.topupPlan(amount * R.NATIVE_TOKEN[from].scale))) throw new Error(`leave a little USDC for network fees: on ${NAME[from]} the bridged USDC and the fees share one balance`);
     $("eb-st").textContent = "Getting a quote from Relay…";
     let p, calls;
     try {
@@ -219,18 +220,21 @@ export function initEvm(ctx) {
       if (!R.matchesApi(p.q, from, calls)) throw new Error("Relay's deposit differs from the one this wallet builds. Nothing was signed");
     } finally { $("eb-st").textContent = ""; }
     const inner = kind === "native" ? await c.callsGas(calls) : (await c.callsGas([calls[0]])) + ERC20_DEPOSIT_GAS;
-    const top = await c.topupPlan(kind === "native" ? amount : 0n);
+    const twin = kind === "usdc" && R.NATIVE_TOKEN[from] && R.NATIVE_TOKEN[from].address === asset.address.toLowerCase() ? R.NATIVE_TOKEN[from].scale : 0n;
+    const fromNative = kind === "native" ? amount : amount * twin;
+    const top = await c.topupPlan(fromNative);
     if (top) calls.push({ to: c.feeAddress, value: top, data: new Uint8Array(0) });
     const rows = [...reviewRows(from, to, kind, p), ["Network fee", await ctx.feeText(EXEC_GAS + inner)]];
     const notes = reviewNotes(ctx, from, to, p);
     if (kind === "usdc") notes.push({ text: `This also lets Relay's deposit contract take exactly ${fmt(amount, asset.decimals)} USDC, in the same transaction.` });
-    if (top) notes.push({ text: `Your gas key is running low, so this transaction also moves ${formatUnits(top, 18, 8)} ${R.ASSETS[from].native.symbol} from your account to it for future network fees.` });
+    if (top) notes.push({ text: `Your gas key is running low, so this transaction also moves ${formatUnits(top, 18, 8)} ${c.chain.symbol} from your account to it for future network fees.` });
+    if (twin) notes.push({ text: `On ${NAME[from]}, USDC is also the coin that pays network fees, so the bridged amount and the fees come out of the same balance.` });
     if (!(await ctx.ask({ ...ctx.tag(), title: `Bridge ${fmt(amount, asset.decimals)} ${asset.symbol} to ${NAME[to]}`, rows, notes }, "Bridge"))) return;
     if (ctx.chain() !== c) throw new Error("the network changed. Nothing was signed");
     if (Math.floor(Date.now() / 1000) > p.c.deadline - 60) throw new Error("the quote expired. Nothing was signed; review the bridge again");
     const now = await c.status();
     const left = kind === "native" ? now.bal : (await c.token(asset.address)).balance;
-    if (left < amount + (kind === "native" ? top : 0n) || (kind !== "native" && top && now.bal < top)) throw new Error("the balance changed after you confirmed. Nothing was signed");
+    if (left < amount + (kind === "native" ? top : 0n) || (kind !== "native" && top && now.bal < top) || (twin && now.bal < fromNative + top)) throw new Error("the balance changed after you confirmed. Nothing was signed");
     ctx.log(`bridge ${fmt(amount, asset.decimals)} ${asset.symbol} from ${NAME[from]} to ${NAME[to]}: Relay request ${p.c.requestId}`);
     let res;
     try { res = await c.execute(calls, (h) => ctx.last("Bridge deposit sent.", h), false, { maxInner: (inner * 12n) / 10n + 20000n, inner }); }

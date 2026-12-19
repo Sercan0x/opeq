@@ -10,7 +10,9 @@ const SOL_USER = "5Tdzw7ytncu1LgF9cTdbc6oqzEJ9EVQgnGy8JWrfrsn4";
 const user = (id) => (R.isSolana(id) ? SOL_USER : EVM_USER);
 const now = () => Math.floor(Date.now() / 1000);
 
-ok(R.destinations(R.SOLANA_ID).join() === "1,56,4663,8453,42161,57073,99901", "Solana bridges to all seven EVM networks");
+ok(R.destinations(R.SOLANA_ID).join() === "1,56,4663,5042,8453,42161,57073,99901", "Solana bridges to all eight EVM networks");
+ok(R.NATIVE_TOKEN[5042].address === R.ASSETS[5042].usdc.address && R.NATIVE_TOKEN[5042].scale === 10n ** 12n && !R.NATIVE_TOKEN[8453], "Arc is the only network whose USDC token is the native coin, 6 vs 18 decimals");
+ok(R.kinds(5042, 8453).join() === "usdc" && R.kinds(R.SOLANA_ID, 5042).join() === "usdc" && R.kinds(8453, 5042).join() === "usdc" && R.kinds(5042, 4663).join() === "", "Arc moves USDC both ways, and never swaps its USDC coin for ETH");
 ok(R.kinds(56, 8453).join() === "native,usdc" && R.kinds(R.SOLANA_ID, 56).join() === "native,usdc" && R.kinds(56, 99901).join() === "native,usdc" && R.ASSETS[56].usdc.decimals === 18 && R.ASSETS[56].native.symbol === "BNB", "BNB Chain moves BNB and its 18-decimal USDC both ways");
 ok(R.kinds(57073, 8453).join() === "native,usdc" && R.kinds(R.SOLANA_ID, 57073).join() === "native,usdc" && R.kinds(57073, 99901).join() === "native,usdc", "Ink moves ETH and USDC both ways");
 ok(R.kinds(4663, 8453).join() === "native", "Robinhood bridges ETH only");
@@ -34,6 +36,10 @@ const ROUTES = [
   [99901, 8453, "usdc", 5000000n],
   [8453, 57073, "native", 1000000000000000n],
   [57073, 42161, "native", 1000000000000000n],
+  [8453, 5042, "usdc", 5000000n],
+  [5042, 42161, "usdc", 5000000n],
+  [5042, R.SOLANA_ID, "usdc", 5000000n],
+  [R.SOLANA_ID, 5042, "usdc", 5000000n],
   [57073, R.SOLANA_ID, "usdc", 5000000n],
   [R.SOLANA_ID, 57073, "native", 10000000n],
   [8453, 56, "usdc", 5000000n],

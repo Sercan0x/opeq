@@ -16,7 +16,7 @@ WEB = os.path.join(ROOT, "web")
 LIB = ["amms.js", "bitcoin.js", "tripwire.js", "seal.js", "ots.js", "jupiter.js", "compute.js", "engine.js", "mnemonic.js", "protocol.js", "sha256.js", "solana.js", "tokens.js", "stocks.js", "hoodstocks.js", "nfts.js", "vaultstore.js", "wordlist.js", "worker.js", "wots.js",
        "evmcode.js", "evmmscode.js", "evmmultisig.js", "solvault.js", "relay.js", "prices.js", "uniswap.js", "evmtx.js", "evmwallet.js", "evmwots.js", "keccak.js", "secp256k1.js", "squads.js", "stake.js", "safeguard.js", "safeguardcode.js", "agent.js", "agentevm.js",
        "ecverify.js", "legacy.js", "qsb.js", "qsbsolve.js", "quantum.js", "qv3.js", "qv3gpu.js", "qv3wgsl.js", "qv4.js", "qv4gpu.js", "qv4wgsl.js", "qvault.js", "script.js", "sha1.js"]
-ASSETS = ["logo.svg", "mark.svg", "chain-sol.svg", "chain-eth.svg", "chain-base.svg", "chain-arb.svg", "chain-hood.svg", "chain-btc.svg", "chain-ink.png", "chain-bnb.png", "chain-elysium.png"]
+ASSETS = ["logo.svg", "mark.svg", "chain-sol.svg", "chain-eth.svg", "chain-base.svg", "chain-arb.svg", "chain-hood.svg", "chain-btc.svg", "chain-ink.png", "chain-bnb.png", "chain-elysium.png", "chain-arc.png"]
 FILES = ["manifest.json", "popup.html", "popup.js", "popup.css", "app.html", "app.js", "ext.css", "balrow.js", "evm.js", "evmvault.js", "solvaultui.js", "squadsui.js", "stakeui.js", "safeui.js", "bridge.js", "evmswap.js", "nftui.js", "btc.js", "qvaultui.js", "feekey.js", "keep.js", "net.js", "bg.js"]
 EVM_MAINNETS = [
     {"chainId": 8453, "name": "Base", "symbol": "ETH", "rpc": "https://rpc.opeq.io/evm/8453", "check": "https://mainnet.base.org", "explorer": "https://basescan.org"},
@@ -25,6 +25,7 @@ EVM_MAINNETS = [
     {"chainId": 57073, "name": "Ink", "symbol": "ETH", "rpc": "https://rpc.opeq.io/evm/57073", "check": "https://rpc-qnd.inkonchain.com", "explorer": "https://explorer.inkonchain.com"},
     {"chainId": 56, "name": "BNB Chain", "symbol": "BNB", "rpc": "https://rpc.opeq.io/evm/56", "check": "https://bsc-dataseed.bnbchain.org", "explorer": "https://bscscan.com"},
     {"chainId": 99901, "name": "Elysium", "symbol": "HYPE", "rpc": "https://rpc.opeq.io/evm/99901", "check": "https://rpc.elysium.kinetiq.xyz", "explorer": "https://elysium.kinetiq.xyz"},
+    {"chainId": 5042, "name": "Arc", "symbol": "USDC", "rpc": "https://rpc.opeq.io/evm/5042", "check": "https://rpc.mainnet.arc.io", "explorer": "https://explorer.arc.io"},
     {"chainId": 1, "name": "Ethereum", "symbol": "ETH", "rpc": "https://rpc.opeq.io/evm/1", "check": "https://ethereum-rpc.publicnode.com", "explorer": "https://etherscan.io"},
 ]
 EVM_TESTNETS = [{"chainId": 84532, "name": "Base Sepolia", "symbol": "ETH", "rpc": "https://sepolia.base.org", "check": "https://base-sepolia-rpc.publicnode.com", "explorer": "https://sepolia.basescan.org"}]
@@ -216,8 +217,8 @@ def build(args):
                         raise SystemExit(f"devnet leftovers {hit} in mainnet build: {n}")
     if cfg["mainnet"]:
         ids = sorted(n["chainId"] for n in cfg["evm"])
-        if ids != [1, 56, 4663, 8453, 42161, 57073, 99901] or any(not (n["rpc"].startswith("https://rpc.opeq.io/evm/") and n["check"].startswith("https://") and n["explorer"].startswith("https://")) for n in cfg["evm"]):
-            raise SystemExit("mainnet EVM networks must be exactly Ethereum, Base, Arbitrum, Robinhood Chain, Ink, BNB Chain and Elysium over rpc.opeq.io")
+        if ids != [1, 56, 4663, 5042, 8453, 42161, 57073, 99901] or any(not (n["rpc"].startswith("https://rpc.opeq.io/evm/") and n["check"].startswith("https://") and n["explorer"].startswith("https://")) for n in cfg["evm"]):
+            raise SystemExit("mainnet EVM networks must be exactly Ethereum, Base, Arbitrum, Robinhood Chain, Ink, BNB Chain, Elysium and Arc over rpc.opeq.io")
         with open(os.path.join(dist, "net.js"), encoding="utf-8") as f:
             netjs = f.read().lower()
         if any(w in netjs for w in ("sepolia", "testnet", "devnet", "goerli", "holesky")):

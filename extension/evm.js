@@ -41,14 +41,14 @@ function bar(id, frac) {
 }
 
 const CHAIN_KEY = "opeq:chain";
-const COLORS = { 1: "#627eea", 8453: "#0052ff", 84532: "#0052ff", 42161: "#28a0f0", 421614: "#28a0f0", 4663: "#ccff00", 57073: "#7132f5", 56: "#f0b90b", 99901: "#97fce4", 11155111: "#627eea" };
+const COLORS = { 1: "#627eea", 8453: "#0052ff", 84532: "#0052ff", 42161: "#28a0f0", 421614: "#28a0f0", 4663: "#ccff00", 57073: "#7132f5", 56: "#f0b90b", 99901: "#97fce4", 5042: "#1f3b66", 11155111: "#627eea" };
 let picked = "sol";
 function net() { return NETS.find((n) => String(n.chainId) === picked) || NETS[0]; }
 const evmOn = () => picked !== "sol" && picked !== "btc";
 const btcOn = () => picked === "btc";
 const CHOICES = () => [{ v: "sol", name: "Solana", tag: NET.mainnet ? "" : "devnet", sol: true }, ...($("btc-view") ? [{ v: "btc", name: "Bitcoin", tag: NET.mainnet ? "" : "signet", color: "#f7931a" }] : []), ...NETS.map((n) => ({ v: String(n.chainId), name: n.name.replace(/ Sepolia$/, "").replace(/ Chain$/, ""), tag: /sepolia|test/i.test(n.name) ? "testnet" : "", color: COLORS[n.chainId] || "#8a96a8" }))];
 
-const LOGOS = { btc: "btc", 1: "eth", 11155111: "eth", 8453: "base", 84532: "base", 42161: "arb", 421614: "arb", 4663: "hood", 57073: "ink", 56: "bnb", 99901: "elysium" };
+const LOGOS = { btc: "btc", 1: "eth", 11155111: "eth", 8453: "base", 84532: "base", 42161: "arb", 421614: "arb", 4663: "hood", 57073: "ink", 56: "bnb", 99901: "elysium", 5042: "arc" };
 
 function icon(el, c) {
   const logo = c.sol ? "sol" : LOGOS[c.v];
@@ -280,6 +280,7 @@ async function refreshNfts(force = false) {
   }
 }
 
+const ARC = 5042, ARC_USDC = "0x3600000000000000000000000000000000000000";
 const tokMeta = new Map();
 
 async function refreshTokens() {
@@ -589,6 +590,7 @@ function bind() {
   $("e-rw-go").addEventListener("click", rekey);
 
   $("e-tok-go").addEventListener("click", () => ui.guard("e-err", "e-ok", async () => {
+    if (chain.id === ARC && String($("e-tok").value).trim().toLowerCase() === ARC_USDC) throw new Error("USDC is Arc's own coin. Its balance already shows at the top, so there is nothing to add");
     const t = await chain.token($("e-tok").value);
     const list = await loadTokens();
     if (!list.includes(t.address)) {

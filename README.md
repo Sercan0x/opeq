@@ -5,7 +5,7 @@
 
 # opeq
 
-Wallets built to resist quantum computers, on Solana and on Ethereum, Base, Arbitrum, Robinhood Chain, Ink, BNB Chain and Elysium, plus a Bitcoin wallet and a Bitcoin quantum vault.
+Wallets built to resist quantum computers, on Solana and on Ethereum, Base, Arbitrum, Robinhood Chain, Ink, BNB Chain, Elysium and Arc, plus a Bitcoin wallet and a Bitcoin quantum vault.
 
 [![npm @opeqlabs/sdk](https://img.shields.io/npm/v/@opeqlabs/sdk?label=%40opeqlabs%2Fsdk&color=3ad0ff&logo=npm)](https://www.npmjs.com/package/@opeqlabs/sdk)
 
@@ -17,7 +17,7 @@ Every Solana wallet today is protected by Ed25519. A large enough quantum comput
 
 The wallet runs as a Chrome extension, from a USB stick on Windows, and soon on Android. It offers:
 
-- **Solana and seven EVM networks** from the same 24 words: Ethereum, Base, Arbitrum, Robinhood Chain, Ink, BNB Chain and Elysium. See [EVM accounts](#evm-accounts).
+- **Solana and eight EVM networks** from the same 24 words: Ethereum, Base, Arbitrum, Robinhood Chain, Ink, BNB Chain, Elysium and Arc. See [EVM accounts](#evm-accounts).
 - **Bitcoin (beta)** from the same 24 words, with one-time addresses that keep public keys off the chain and spends sent privately to a miner. This hides keys from a quantum attacker; it is not post-quantum cryptography. See [Bitcoin](#bitcoin-beta).
 - **Swaps** through Jupiter on Solana and Uniswap on EVM, each checked and simulated before signing, and a **bridge** between Solana and the EVM networks through Relay.
 - **Multisig** vaults where every approval is a quantum-resistant signature, and a **lock for existing Safe and Squads multisigs** that makes an OPEQ approval required.
@@ -184,12 +184,12 @@ The vault file holds the encrypted master seed. Keep one copy in use at a time: 
 
 ## EVM accounts
 
-On Ethereum, Base, Arbitrum, Robinhood Chain, Ink, BNB Chain and Elysium the wallet is a smart-contract account (`evm/src/OpeqAccount.sol`) created by an ownerless factory at `0xa9993f90af137adc80c70814d27fe4ecc773b50b`, the same address on all seven networks. The account holds the funds and accepts a call only with a valid one-time signature.
+On Ethereum, Base, Arbitrum, Robinhood Chain, Ink, BNB Chain, Elysium and Arc the wallet is a smart-contract account (`evm/src/OpeqAccount.sol`) created by an ownerless factory at `0xa9993f90af137adc80c70814d27fe4ecc773b50b`, the same address on all eight networks. The account holds the funds and accepts a call only with a valid one-time signature.
 
 - **Signature:** WOTS+ as on Solana (n = 16 bytes, w = 256, 18 chains) with keccak256 instead of SHA-256, plus a Merkle path: 448 bytes per proof. Trees of 1024 keys; keys 0 to 959 sign calls, 960 to 1023 are kept for rekeys and device takeovers.
 - **One address everywhere:** an identity tree fixes the address on every network, and each network gets its own key trees, so a one-time key is never used on two networks.
 - **Deadline:** every signature names a deadline at most one hour ahead, checked on chain.
-- **Gas:** a secp256k1 gas key derived from the same 24 words pays gas only and has no power over the account. A send costs about 170,000 to 200,000 gas.
+- **Gas:** a secp256k1 gas key derived from the same 24 words pays gas only and has no power over the account. A send costs about 170,000 to 200,000 gas. On Arc, gas is paid in USDC, Arc's own coin (18 decimals); its USDC token interface shows the same balance, so the wallet does not list it as a separate token.
 - **Lying RPC:** the wallet reads account state from two independent sources and refuses to sign when they disagree.
 - The contracts are immutable and have no owner.
 
@@ -288,11 +288,11 @@ Code: `doko/worker.js` (MCP server, OAuth, live watcher, cron), `web/lib/bot.js`
 
 ## Bridge (beta)
 
-The wallet can move funds between Solana and the four EVM networks through [Relay](https://relay.link). OPEQ takes no fee; Relay's own fee is shown before you sign.
+The wallet can move funds between Solana and the eight EVM networks through [Relay](https://relay.link). OPEQ takes no fee; Relay's own fee is shown before you sign.
 
-- **Assets:** the native coin on every network (SOL, ETH), and USDC between Solana, Ethereum, Base, Arbitrum and Ink. Robinhood Chain bridges ETH only.
+- **Assets:** the native coin (SOL, ETH, BNB; HYPE into Elysium only), and USDC between Solana, Ethereum, Base, Arbitrum, Ink, BNB Chain, Elysium and Arc. On Arc, USDC is the network's own coin; the bridge moves it through its USDC token interface (`0x3600000000000000000000000000000000000000`, 6 decimals), which spends the same balance. Robinhood Chain bridges ETH only.
 - **Only to yourself:** funds always go to your own OPEQ address on the other network. That account must exist there first (activated on Solana, Set up on EVM).
-- **The wallet builds the deposit itself.** It sends to Relay's fixed deposit contract (EVM `0x4cd00e387622c35bddb9b4c962c136462338bc31` on all four networks, non-upgradable; Solana program `99vQwtBwYtrqqD9YSXbdum3KBdxPAVxYTaQ3cfnJSrN2`) with you as the depositor, and requires the deposit Relay suggests to match its own byte for byte.
+- **The wallet builds the deposit itself.** It sends to Relay's fixed deposit contract (EVM `0x4cd00e387622c35bddb9b4c962c136462338bc31` on every EVM network, non-upgradable; Solana program `99vQwtBwYtrqqD9YSXbdum3KBdxPAVxYTaQ3cfnJSrN2`) with you as the depositor, and requires the deposit Relay suggests to match its own byte for byte.
 - **The order is checked before signing:** receiver, refund addresses, assets, amounts, slippage (at most 3%), deadline, no extra fees and no extra calls on the destination. Anything else is refused and nothing is signed.
 - **Trust:** the deposit is signed with a quantum-resistant one-time key. Delivery on the other network is done by Relay and is not quantum-resistant; until Relay delivers, usually within seconds, you rely on Relay. Relay has committed to refund bridges that do not complete.
 - Source: `web/lib/relay.js` (quote checks and deposit building), `web/test/t_relay.mjs` (live checks, including tampered quotes), `extension/bridge.js` (UI).
@@ -359,7 +359,7 @@ Tests: `web/test/t_prices.mjs` covers the sentences and the price check.
 | Program code sha256 | `b16442593877287bd4078207ef663a79cc1f3e555f957db39d547db5750e7893` |
 | Multisig program | `3qjjDf8MdqDTFmBm3zJfKFqZKbZ5xgZM1ntGYVeqEuHB` |
 | Multisig program code sha256 | `83ff2e876a98bccc62080f739792860c0b964355b9848c0cf6695dee28fc222c` |
-| EVM account factory (all seven EVM networks) | `0xa9993f90af137adc80c70814d27fe4ecc773b50b` |
+| EVM account factory (all eight EVM networks) | `0xa9993f90af137adc80c70814d27fe4ecc773b50b` |
 | EVM multisig factory | `0x260e85a98575012b816605b0feacb6cfdde78cef` |
 
 The code is reproducible: `python3 -c "import program, hashlib; print(hashlib.sha256(program.build().elf()).hexdigest())"` prints the hash above, and the on-chain program data matches it byte for byte.

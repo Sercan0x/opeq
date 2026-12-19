@@ -43,6 +43,7 @@ const EVM_DEFAULT = {
   57073: ["https://rpc-qnd.inkonchain.com"],
   56: ["https://bsc-rpc.publicnode.com"],
   99901: ["https://rpc.elysium.kinetiq.xyz"],
+  5042: ["https://arc.drpc.org"],
 };
 const MAX_BODY = 16384;
 const FALLBACK = "https://api.mainnet-beta.solana.com";

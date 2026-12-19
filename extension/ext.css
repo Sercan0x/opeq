@@ -150,6 +150,7 @@
 .chain-ico.l-ink { background-image: url("assets/chain-ink.png"); }
 .chain-ico.l-bnb { background-image: url("assets/chain-bnb.png"); }
 .chain-ico.l-elysium { background-image: url("assets/chain-elysium.png"); }
+.chain-ico.l-arc { background-image: url("assets/chain-arc.png"); }
 .words { user-select: none; -webkit-user-select: none; }
 #evm-view .ev-beta { margin: 8px 0 0; padding: 6px 10px; border-radius: 6px; border: 1px solid rgba(255, 201, 74, 0.35); background: rgba(255, 201, 74, 0.07); font-size: 12px; line-height: 1.45; color: var(--text); }
 .gasline { flex-wrap: wrap; row-gap: 6px; }
