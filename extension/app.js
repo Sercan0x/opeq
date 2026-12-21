@@ -513,6 +513,7 @@ async function refreshWallet() {
     rekeyWarn(inactive ? EXEC_LIMIT : left);
     refreshTokens().then(() => refreshNfts()).catch((e) => log(`token list: ${e.message}`, "err", false));
   } else {
+    if (tokensOwner !== session.id) { tokens = []; tokensOwner = session.id; paintUsd().catch(() => {}); }
     $("w-status").textContent = "not activated";
     $("w-state").textContent = "not active yet";
     $("w-tree").textContent = "tree 0";
@@ -529,7 +530,7 @@ function signing(on, text) {
   if (!on) $("sign-bar").style.width = "0%";
 }
 
-let tokens = [];
+let tokens = [], tokensOwner = null, feeSeen = null;
 let altCache = null;
 async function lookupTables() {
   if (!NET.swap) return [];
@@ -578,19 +579,30 @@ async function paintUsd() {
   if (!box || !PRICE_BASE || !session) { if (box) box.classList.add("hidden"); return; }
   const g = ++usdGen;
   const lamports = BigInt(Math.round(Number($("w-bal").textContent.replace(/,/g, "")) * 1e9) || 0);
+  const owner = session.id, mine = tokensOwner === owner, list = mine ? tokens : [];
+  const fee = feeSeen && feeSeen.id === owner ? feeSeen.bal : 0n;
+  const publish = (items) => { if (mine) document.dispatchEvent(new CustomEvent("opeq:holdings", { detail: { vault: owner, net: "sol", items } })); };
   let px;
-  try { px = await pricesFor([SOL_MINT, ...tokens.map((t) => t.mint)]); } catch { if (g === usdGen) box.classList.add("hidden"); return; }
+  try { px = await pricesFor([SOL_MINT, ...list.map((t) => t.mint)]); } catch {
+    if (g !== usdGen) return;
+    box.classList.add("hidden");
+    publish([...(lamports + fee > 0n ? [{ net: "sol", amount: Number(lamports + fee) / 1e9, coin: "solana" }] : []), ...list.filter((t) => t.amount > 0n).map(() => ({ net: "sol", usd: null }))]);
+    return;
+  }
   if (g !== usdGen) return;
   const solUsd = PX.usdOf(lamports, 9, px[SOL_MINT]);
   if ($("w-home-usd")) $("w-home-usd").textContent = solUsd === null ? "" : PX.formatUsd(solUsd);
   let total = solUsd || 0, unpriced = 0;
-  for (const t of tokens) {
+  const held = lamports + fee > 0n ? [{ net: "sol", usd: PX.usdOf(lamports + fee, 9, px[SOL_MINT]), coin: "solana" }] : [];
+  for (const t of list) {
     const raw = PX.usdOf(t.amount, t.decimals, px[t.mint]);
     const v = listedMint(t.mint) ? raw : PX.sellable(raw, (pxMemo.get(t.mint) || {}).liq);
     if (v === null) unpriced++; else total += v;
+    if (t.amount > 0n) held.push(v === null ? { net: "sol", usd: null } : { net: "sol", usd: v, mint: t.mint });
     const cell = document.querySelector(`#t-list [data-usd="${t.mint}"]`);
     if (cell) cell.textContent = PX.formatUsd(v);
   }
+  publish(held);
   box.textContent = `about ${PX.formatUsd(total)}${unpriced ? `, ${unpriced} token${unpriced > 1 ? "s" : ""} without a price` : ""}`;
   box.append(credit());
   box.classList.remove("hidden");
@@ -644,6 +656,7 @@ async function refreshTokens() {
     labels.set(t.mint, await T.tokenLabel(rpc, pubkey(t.mint), pubkey(t.program)).catch(() => ""));
   }
   tokens = fresh.filter((t) => t.amount > 0n || (NET.swap && t.mint === b58encode(T.DEMO.mint)));
+  tokensOwner = owner.id;
   queueMicrotask(repaint);
   const list = $("t-list"), sel = $("t-sel"), chosen = sel.value;
   list.textContent = ""; sel.textContent = "";
@@ -1643,6 +1656,7 @@ function initWallet() {
 async function refreshFee() {
   if (!engine.payer) return;
   const bal = await rpc.balance(engine.payer.key());
+  feeSeen = session ? { id: session.id, bal: BigInt(bal) } : null;
   $("fee-bal").textContent = `${sol(bal)} SOL for fees`;
   $("t-fee-addr").textContent = engine.payer.address;
   $("t-fee-bal").textContent = bal >= 2 * (TX_FEE + MAX_PRIORITY) ? `${sol(bal)} SOL, enough for this step` : `${sol(bal)} SOL. Send it 0.01 ${NET.sol} first, then choose Use on this device.`;

@@ -122,6 +122,13 @@
   </div>
 
   <div class="view hidden" id="v-wallet">
+  <section class="pf hidden" id="pf" aria-label="Portfolio">
+    <p class="kick"><span>PORTFOLIO, ALL NETWORKS</span><span class="pf-acts"><button type="button" class="kick-go" id="pf-refresh">REFRESH</button><button type="button" class="kick-go" id="pf-more" aria-expanded="false" aria-controls="pf-nets">NETWORKS</button></span></p>
+    <div class="pf-top"><div class="pf-sum"><p class="pf-total mono" id="pf-total">…</p><p class="pf-chg" id="pf-chg"></p></div><svg class="pf-spark" id="pf-spark" viewBox="0 0 120 36" preserveAspectRatio="none" aria-hidden="true"><path d=""/></svg></div>
+    <div class="pf-range" role="group" aria-label="Chart range"><button type="button" data-days="7" aria-pressed="true">7 days</button><button type="button" data-days="30" aria-pressed="false">30 days</button></div>
+    <div class="pf-nets hidden" id="pf-nets"></div>
+    <p class="pf-note" id="pf-note"></p>
+  </section>
   <section class="evm-view btc-view hidden" id="btc-view" aria-label="Bitcoin">
     <div class="cpu" id="bt-cpu">
       <div class="cpu-pins" aria-hidden="true"></div>

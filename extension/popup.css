@@ -213,3 +213,4 @@ body[data-screen="qvault"] #btc-view > :not(#bt-qv), body[data-screen="qvault"] 
 .nftp { margin-top: 10px; }
 .nftp .nft-box { margin: 6px 0 2px; }
 .nftp .nft-box > h3 { display: none; }
+body:not([data-screen="home"]) #pf { display: none !important; }

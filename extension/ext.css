@@ -111,7 +111,7 @@
 .chain-menu li[aria-selected="true"] { color: #fff; }
 .chain-menu li[aria-selected="true"]::after { content: ""; flex: 0 0 auto; width: 9px; height: 5px; margin: 0 2px 3px 4px; border-left: 2px solid var(--ice); border-bottom: 2px solid var(--ice); transform: rotate(-45deg); }
 .chain-menu li:not(:has(.chain-tag))[aria-selected="true"]::after { margin-left: auto; }
-#v-wallet.evm-mode > :not(#chainbar):not(#evm-view):not(#btc-view):not(.bus):not(#w-lock) { display: none !important; }
+#v-wallet.evm-mode > :not(#chainbar):not(#evm-view):not(#btc-view):not(.bus):not(#w-lock):not(#pf) { display: none !important; }
 .evm-view { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .evm-view > *, .evm-view .cpu-die, .evm-view #e-main { min-width: 0; }
 .evm-view.hidden { display: none; }
@@ -292,3 +292,30 @@ body[data-mode="popup"] #e-dock .card { padding: 4px 14px 14px; }
 .nft-send { margin-top: 12px; padding-top: 10px; border-top: 1px dashed #22314a; }
 .nft-pick { margin: 0 0 6px; font-weight: 600; overflow-wrap: anywhere; }
 .nft-box > .btn { margin-top: 10px; }
+
+.pf { margin-bottom: 12px; padding: 12px 14px; border-radius: 12px; border: 1px solid #16303f; background: rgba(10, 26, 38, 0.55); }
+.pf .kick { display: flex; justify-content: space-between; align-items: center; margin: 0 0 6px; font: 500 10.5px var(--mono); letter-spacing: 0.14em; color: var(--gold); }
+.pf .pf-acts { display: flex; gap: 12px; }
+.pf .kick-go { padding: 0; border: 0; background: none; font: inherit; letter-spacing: 0.08em; color: #5f8396; cursor: pointer; }
+.pf .kick-go:hover, .pf .kick-go:focus-visible { color: var(--text); }
+.pf-top { display: flex; align-items: center; gap: 12px; }
+.pf-sum { flex: 1; min-width: 0; }
+.pf-total { margin: 0; font-size: 24px; font-weight: 600; color: #fff; letter-spacing: -0.01em; }
+.pf-chg { margin: 2px 0 0; min-height: 15px; font-size: 12px; color: var(--muted); }
+.pf-chg.up { color: #46e0a0; }
+.pf-chg.down { color: #ff7a6e; }
+.pf-spark { flex: 0 0 120px; width: 120px; height: 36px; overflow: visible; }
+.pf-spark path { fill: none; stroke: #3ad0ff; stroke-width: 1.6; vector-effect: non-scaling-stroke; stroke-linejoin: round; stroke-linecap: round; }
+.pf-spark.down path { stroke: #ff7a6e; }
+.pf-range { display: flex; gap: 6px; margin-top: 8px; }
+.pf-range button { padding: 3px 9px; border-radius: 999px; border: 1px solid #1d4a60; background: none; font: 500 11px var(--mono); color: #8fa6b5; cursor: pointer; }
+.pf-range button[aria-pressed="true"] { border-color: #3ad0ff; color: #fff; }
+.pf-range button:focus-visible, .pf .kick-go:focus-visible { outline: 2px solid #3ad0ff; outline-offset: 2px; }
+.pf-nets { margin-top: 10px; }
+.pf-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 7px 0; border-top: 1px dashed #1a3446; font-size: 13px; }
+.pf-name { flex: 1; color: #fff; }
+.pf-val { color: #fff; }
+.pf-un { flex-basis: 100%; padding-left: 22px; font-size: 11px; color: var(--muted); }
+.pf-empty { margin: 6px 0 0; font-size: 12px; color: var(--muted); }
+.pf-note { margin: 8px 0 0; font-size: 11px; line-height: 1.45; color: var(--muted); }
+.pf-note a { color: #5f8396; }

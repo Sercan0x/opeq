@@ -1,4 +1,4 @@
-import { EvmChain, checkAddress, parseUnits, formatUnits, REKEY_SOON, EXEC_GAS, REKEY_GAS, SETUP_GAS } from "./lib/evmwallet.js";
+import { EvmChain, EvmRpc, checkAddress, parseUnits, formatUnits, REKEY_SOON, EXEC_GAS, REKEY_GAS, SETUP_GAS } from "./lib/evmwallet.js";
 import { encodeErc20Transfer, factoryAddress } from "./lib/evmwots.js";
 import { IdbStore } from "./lib/vaultstore.js";
 import { NET } from "./net.js";
@@ -16,6 +16,9 @@ import { b58encode } from "./lib/solana.js";
 import { factoryAddress as msFactoryAddress } from "./lib/evmmultisig.js";
 import { approveCall, readAllowance } from "./lib/agentevm.js";
 import * as BTC from "./btc.js";
+import { ASSETS as RELAY_ASSETS } from "./lib/relay.js";
+import { NATIVE_COIN, DOLLAR_NATIVE } from "./lib/portfolio.js";
+import * as PFU from "./portfolio.js";
 
 const $ = (id) => document.getElementById(id);
 const store = new IdbStore("opeq-evm");
@@ -133,6 +136,62 @@ export async function accountOn(chainId) {
   } finally { c.master.fill(0); c.fee = 0n; }
 }
 
+export function chainInfo(v) {
+  const c = CHOICES().find((x) => x.v === String(v));
+  return c ? { name: c.name, logo: c.sol ? "sol" : LOGOS[c.v] || null, color: c.color || null, test: !!c.tag } : null;
+}
+
+const units = (v, d) => Number(v / 10n ** BigInt(d)) + Number(v % 10n ** BigInt(d)) / 10 ** d;
+const pad = (a) => "000000000000000000000000" + a.slice(2);
+const decMemo = new Map();
+
+async function stablesOn(n) {
+  const list = [];
+  const add = (a) => { if (a && a !== ZERO_ADDR && !list.includes(a) && !(n.chainId === ARC && a === ARC_USDC)) list.push(a); };
+  if (UNI[n.chainId]) add(UNI[n.chainId].stable);
+  if (RELAY_ASSETS[n.chainId] && RELAY_ASSETS[n.chainId].usdc) add(RELAY_ASSETS[n.chainId].usdc.address);
+  return list;
+}
+
+export async function holdingsAll() {
+  const s = ui && ui.session();
+  if (!s || !NETS.length || !NET.mainnet) return null;
+  if (!(await store.get(`${s.id}:evm:id:${factoryAddress()}`))) return null;
+  const me = chain && chain.vaultId === s.id && chain.account ? { address: chain.account, feeAddress: chain.feeAddress } : await accountOn(NETS[0].chainId);
+  if (ui.session() !== s) return null;
+  const saved = async (id) => { const k = `opeq:evm-tokens:${s.id}:${id}`; try { const v = (await chrome.storage.local.get(k))[k]; return Array.isArray(v) ? v.filter((a) => typeof a === "string" && /^0x[0-9a-f]{40}$/.test(a)).slice(0, TOK_MAX) : []; } catch { return []; } };
+  const out = [];
+  for (const n of NETS) {
+    if (ui.session() !== s) return null;
+    const rpc = new EvmRpc(n.rpc);
+    try {
+      const [bal, fee] = await Promise.all([rpc.balance(me.address), rpc.balance(me.feeAddress)]);
+      const items = [];
+      const native = bal + fee;
+      if (native > 0n) items.push(DOLLAR_NATIVE.has(n.chainId) ? { net: n.chainId, usd: units(native, 18), symbol: n.symbol } : { net: n.chainId, amount: units(native, 18), coin: NATIVE_COIN[n.chainId] || null, symbol: n.symbol });
+      const stables = await stablesOn(n);
+      const others = (await saved(n.chainId)).filter((a) => !stables.includes(a) && !(n.chainId === ARC && a === ARC_USDC));
+      for (const a of [...stables, ...others]) {
+        try {
+          const raw = BigInt(await rpc.ethCall(a, "0x70a08231" + pad(me.address)));
+          if (raw === 0n) continue;
+          if (!stables.includes(a)) { items.push({ net: n.chainId, usd: null }); continue; }
+          const key = `${n.chainId}:${a}`;
+          if (!decMemo.has(key)) decMemo.set(key, Number(BigInt(await rpc.ethCall(a, "0x313ce567"))));
+          const d = decMemo.get(key);
+          items.push(d >= 0 && d <= 36 ? { net: n.chainId, usd: units(raw, d) } : { net: n.chainId, usd: null });
+        } catch {
+          items.push({ net: n.chainId, usd: null });
+        }
+      }
+      out.push({ net: n.chainId, items });
+    } catch {
+      out.push({ net: n.chainId, items: [], failed: true });
+    }
+  }
+  return out;
+}
+
 function clearCard() {
   if (nftUi) nftUi.clear();
   nftKey = null;
@@ -154,11 +213,13 @@ export function stop() {
   if (chain) { if (chain.master) chain.master.fill(0); chain.fee = 0n; }
   chain = null; status = null; tokens = []; loading = null;
   BTC.close();
+  PFU.stop();
   if (!available()) return;
   clearCard();
 }
 
 export async function forget(id) {
+  BTC.forgetLast(id);
   if (!available()) return;
   const prefix = `${id}:evm:`;
   for (const r of await store.all()) if (typeof r.id === "string" && r.id.startsWith(prefix)) await store.del(r.id);
@@ -194,6 +255,7 @@ async function open() {
     $("e-note").textContent = `Receive only on ${NETS.map((x) => x.name).join(", ").replace(/, ([^,]*)$/, " or $1")}. Funds sent to this address on any other network cannot be used. Before a large deposit, send a small test amount: some exchanges cannot withdraw to smart-account addresses like this one.`;
     hide("e-main", false);
     hide("e-gas", false);
+    PFU.evmReady();
     if ($("e-dock")) hide("e-dock", false);
     await refresh();
   })();
@@ -280,7 +342,7 @@ async function refreshNfts(force = false) {
   }
 }
 
-const ARC = 5042, ARC_USDC = "0x3600000000000000000000000000000000000000";
+const ARC = 5042, ARC_USDC = "0x3600000000000000000000000000000000000000", ZERO_ADDR = "0x0000000000000000000000000000000000000000";
 const tokMeta = new Map();
 
 async function refreshTokens() {
@@ -721,6 +783,7 @@ export function init(api) {
   }
   ui = api;
   BTC.init(api);
+  PFU.init({ session: () => ui.session(), evmHoldings: holdingsAll, btcLast: (id) => BTC.lastScan(id), chainInfo });
   bind();
   if (NET.bridge && $("e-br")) {
     BR.initEvm({

@@ -298,11 +298,65 @@ async function prices(request, env, origin) {
         return out;
       }),
     ]);
+    await Promise.all(Object.keys(s).filter((m) => s[m]).map((m) => caches.default.put(new Request(`https://rpc.opeq.io/cache/px/seen/${m}`), new Response("1", { headers: { "cache-control": `max-age=${SEEN_TTL}` } })).catch(() => {})));
     const solOut = {}, by = {}, liq = {};
     for (const m of Object.keys(s)) { solOut[m] = s[m] ? s[m].usd : null; if (s[m]) { by[m] = s[m].by; if (typeof s[m].liq === "number") liq[m] = s[m].liq; } }
     return new Response(JSON.stringify({ sol: solOut, coins: c, by, liq }), { headers: { ...cors(origin), "content-type": "application/json" } });
   } catch {
     return fail(origin, 502, -32603, "prices are not available right now");
+  }
+}
+
+const HIST_DAYS = 30, HIST_SOL = 8, DAY_MS = 86400000;
+
+function dailySeries(j) {
+  const list = j && Array.isArray(j.prices) ? j.prices : null;
+  if (!list) return null;
+  const by = new Map();
+  for (const x of list) {
+    if (!Array.isArray(x) || x.length < 2) continue;
+    const t = num(x[0]), v = priceOf(x[1]);
+    if (t === null || v === null) continue;
+    by.set(Math.floor(t / DAY_MS) * DAY_MS, v);
+  }
+  const days = [...by.entries()].sort((a, b) => a[0] - b[0]).slice(-(HIST_DAYS + 1));
+  return days.length >= 2 ? days : null;
+}
+
+const HIST_CG_MAX = 10, SEEN_TTL = 6 * 3600;
+
+async function pricedMint(m) {
+  return !!(await caches.default.match(new Request(`https://rpc.opeq.io/cache/px/seen/${m}`)));
+}
+
+async function history(request, env, origin) {
+  const g = gate(origin, request);
+  if (g) return g;
+  const { body, err } = await readJson(request, origin, 4096);
+  if (err) return err;
+  if (Object.keys(body).some((k) => k !== "sol" && k !== "coins")) return fail(origin, 400, -32600, "history request not allowed");
+  const sol = body.sol === undefined ? [] : body.sol, coins = body.coins === undefined ? [] : body.coins;
+  if (!Array.isArray(sol) || !Array.isArray(coins) || sol.length > HIST_SOL || coins.length > COINS.size || sol.some((m) => typeof m !== "string" || !B58.test(m)) || coins.some((c) => typeof c !== "string" || !COINS.has(c))) return fail(origin, 400, -32602, `at most ${HIST_SOL} Solana mints and known coin ids`);
+  if (await ipLimited(env, request, "hx", 10)) return fail(origin, 429, -32005, "too many history requests, wait a minute");
+  const q = `market_chart?vs_currency=usd&days=${HIST_DAYS}&interval=daily`;
+  const day = Math.floor(Date.now() / DAY_MS);
+  const missing = { sol: [], coins: [] };
+  const load = (path, lost, gate = async () => true) => async (miss) => {
+    const out = {};
+    await Promise.all(miss.map(async (k) => {
+      if (!(await gate(k)) || localLimited("hxcg", HIST_CG_MAX)) { lost.push(k); return; }
+      try { out[k] = dailySeries(await cgGet(env, path(k))); } catch { lost.push(k); }
+    }));
+    return out;
+  };
+  try {
+    const [s, c] = await Promise.all([
+      cached(`hsol${day}`, [...new Set(sol)], 6 * 3600, load((m) => `/coins/solana/contract/${m}/${q}`, missing.sol, pricedMint)),
+      cached(`hcoin${day}`, [...new Set(coins)], 6 * 3600, load((id) => `/coins/${id}/${q}`, missing.coins)),
+    ]);
+    return new Response(JSON.stringify({ sol: s, coins: c, missing }), { headers: { ...cors(origin), "content-type": "application/json" } });
+  } catch {
+    return fail(origin, 502, -32603, "price history is not available right now");
   }
 }
 
@@ -521,6 +575,7 @@ export default {
     const origin = request.headers.get("origin");
     const url = new URL(request.url);
     if (url.pathname === "/prices") return prices(request, env, origin);
+    if (url.pathname === "/history") return history(request, env, origin);
     if (url.pathname === "/token-check") return tokenCheck(request, env, origin);
     if (url.pathname === "/nfts") return nfts(request, env, origin);
     if (url.pathname === "/nft-image") return nftImage(request, env, origin);

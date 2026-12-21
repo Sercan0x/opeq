@@ -95,6 +95,15 @@ function paintTrip() {
     : trip.level === "none" ? `Quantum tripwire: quiet. ${watched} have not moved (checked ${new Date(trip.at).toLocaleString()}).` : "";
 }
 
+const lastKey = (id) => `opeq:btc-last:${NETNAME}:${id}`;
+export function lastScan(id) {
+  const v = readJson(lastKey(id), null);
+  if (!v || typeof v.sats !== "string" || !/^\d{1,16}$/.test(v.sats) || !Number.isFinite(v.at)) return null;
+  return { sats: BigInt(v.sats), at: v.at };
+}
+
+export function forgetLast(id) { try { localStorage.removeItem(lastKey(id)); } catch {} }
+
 export function close() {
   sealErr = "";
   if (wallet) wallet.wipe();
@@ -264,6 +273,11 @@ async function scanAndPaint() {
   finally { if (wallet === w) hide("bt-load", true); }
   if (wallet !== w) return;
   $("bt-bal").textContent = fmt(wallet.balance());
+  if (vault) {
+    const last = { sats: wallet.balance(), at: Date.now() };
+    writeJson(lastKey(vault), { sats: String(last.sats), at: last.at });
+    document.dispatchEvent(new CustomEvent("opeq:holdings", { detail: { vault, net: "btc", last } }));
+  }
   const recv = wallet.receiveAddress();
   $("bt-addr").textContent = recv;
   $("bt-explorer").href = `${EXPLORER}/address/${recv}`;
