@@ -375,8 +375,10 @@ The code is reproducible: `python3 -c "import program, hashlib; print(hashlib.sh
 
 ## Open items
 
-- upgrade governance: a timelock or an immutable program
-- an external audit
+- upgrade governance: a timelock or an immutable program ([#3](https://github.com/Sercan0x/opeq/issues/3))
+- three external audits: the Solana program, the EVM contracts, and the wallet and SDK ([#2](https://github.com/Sercan0x/opeq/issues/2))
+- the Android app on Google Play ([#1](https://github.com/Sercan0x/opeq/issues/1))
+- multisig in the SDK ([#4](https://github.com/Sercan0x/opeq/issues/4))
 - done 2026-10-19: mainnet deployed with fresh program keys; the governance program is immutable and holds the admin vault
 - done 2026-10-12: the live devnet program runs v1.1, which caps a signature's expiry at 300 slots ahead on chain so no client can ever emit a non-expiring authorization. It was upgraded through its own quantum-signed exec (transaction `5fYWB4XrtyUvStFVPU5qD9c8iWjpFtBJ4LqSFJzthN7Swd6svEcdB7jJ6AVbakG9fevstDLJMbT55amsvMLw8GAD`), after the same self-upgrade path was rehearsed on test program `9MPeZzh3rdpJA88AtZ26j5yrDwcsdzWCzJ4jWoEQhBnG`
 
