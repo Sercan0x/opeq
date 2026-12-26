@@ -8,6 +8,9 @@
 Wallets built to resist quantum computers, on Solana and on Ethereum, Base, Arbitrum, Robinhood Chain, Ink, BNB Chain, Elysium and Arc, plus a Bitcoin wallet and a Bitcoin quantum vault.
 
 [![npm @opeqlabs/sdk](https://img.shields.io/npm/v/@opeqlabs/sdk?label=%40opeqlabs%2Fsdk&color=3ad0ff&logo=npm)](https://www.npmjs.com/package/@opeqlabs/sdk)
+[![Chrome Web Store](https://img.shields.io/chrome-web-store/v/ppddghgloaomicpgkpodjenaogmhhijj?label=Chrome%20Web%20Store&color=3ad0ff&logo=googlechrome&logoColor=white)](https://chromewebstore.google.com/detail/opeq-wallet/ppddghgloaomicpgkpodjenaogmhhijj)
+[![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-3ad0ff)](LICENSE)
+[![X @OPEQLabs](https://img.shields.io/badge/X-%40OPEQLabs-000000?logo=x)](https://x.com/OPEQLabs)
 
 Every Solana wallet today is protected by Ed25519. A large enough quantum computer running Shor's algorithm recovers an Ed25519 private key from its public key, and on Solana the address *is* the public key. opeq replaces that signature with a hash-based one whose security rests only on SHA-256, without any change to the Solana protocol. EVM addresses have the same weakness once they have sent a transaction, so on EVM networks opeq is a smart-contract account that checks the same kind of hash-based signature (with keccak256) on chain.
 
