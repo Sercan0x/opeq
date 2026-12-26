@@ -43,6 +43,16 @@ ok(!!wrong, "other words cannot open the kit");
 let mism = null; try { QVa.check(rec, sha256(new TextEncoder().encode("other words")), 0, L.parseTx(L.unhex(rec.solved[0]))); } catch (e) { mism = e.message; }
 ok(!!mism, "a withdrawal is refused against another owner's vault");
 ok(QVa.reservedOutpoints([rec]).has("ab".repeat(32) + ":1"), "the funding coins are reserved while the vault is being solved");
+const crec = await QVa.prepare(wallet, { master, firstIndex: 40, kind: "v4c-unit", amount: 2_000_000n, tranches: 2, feeRate: 2, withdrawFeeRate: 2 });
+for (const s of crec.steps) {
+  const b = QVa.vaultFor(master, crec.firstIndex + s.k, crec.kind);
+  const tx = Q4.witness(b, Q4.solve(b, QVa.template(crec, s.k), BigInt(s.amount), { maxNonces: 500000 }));
+  ok(QVa.check(crec, master, s.k, tx), `cell vault withdrawal ${s.k + 1} solved and checked`);
+  crec.solved[s.k] = QVa.hexOf(tx);
+}
+const ckit = await QVa.open(await QVa.seal(crec, master), master);
+ok(ckit.withdrawals.length === 2 && ckit.withdrawals[1].hex === crec.solved[1], "a cell vault's sealed kit opens to the same withdrawals");
+ok(QVa.vaultAddress(master, 40, "v4c-unit", "signet") !== QVa.vaultAddress(master, 40, "v4-unit", "signet"), "a cell vault and an older vault at the same index have different addresses");
 let mainTest = null; try { await QVa.prepare({ ...wallet, net: "main" }, { master, firstIndex: 0, kind: "v4-test", amount: 2_000_000n, tranches: 1, feeRate: 2, withdrawFeeRate: 2 }); } catch (e) { mainTest = e.message; }
 ok(!!mainTest, "test vaults are refused on mainnet");
 const r3 = await QVa.prepare(wallet, { master, firstIndex: 4, kind: "v3-test", amount: 3_000_000n, tranches: 1, feeRate: 2, withdrawFeeRate: 2 });
