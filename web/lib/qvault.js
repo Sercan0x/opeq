@@ -11,6 +11,10 @@ export const KINDS = Object.freeze({
   "v4-96": Object.freeze({ scheme: "v4", level: 96, params: Q4.LEVELS[96] }),
   "v4-test": Object.freeze({ scheme: "v4", level: 64, params: Q4.TEST_LEVEL }),
   "v4-unit": Object.freeze({ scheme: "v4", level: 49, params: Object.freeze({ D: [59, 59, 59, 59, 59, 59, 59, 59, 59], N: 79, pins: 4, test: true }) }),
+  "v4c-88": Object.freeze({ scheme: "v4", level: 88, params: Q4.CELL_LEVELS[88] }),
+  "v4c-96": Object.freeze({ scheme: "v4", level: 96, params: Q4.CELL_LEVELS[96] }),
+  "v4c-test": Object.freeze({ scheme: "v4", level: 64, params: Q4.CELL_TEST_LEVEL }),
+  "v4c-unit": Object.freeze({ scheme: "v4", level: 49, params: Object.freeze({ D: [59, 59, 59, 59, 59, 59, 59, 59, 59], N: 79, pins: 4, test: true, cells: true }) }),
   "v3-124": Object.freeze({ scheme: "v3", level: 124, params: Q3.LEVELS[124] }),
   "v3-132": Object.freeze({ scheme: "v3", level: 132, params: Q3.LEVELS[132] }),
   "v3-140": Object.freeze({ scheme: "v3", level: 140, params: Q3.LEVELS[140] }),
@@ -58,15 +62,14 @@ export const vaultAddress = (master, index, kind, net) => segwitEncode(NETWORKS[
 export const MIN_PART = 20000n;
 
 export async function scanVaults(wallet, master, { kinds, gap = 20, max = 400, known = new Set(), onStep } = {}) {
-  const list = (kinds || Object.keys(KINDS)).filter((k) => kindOf(k).scheme === "v4" && !(kindOf(k).params.test && wallet.net === "main") && (kinds || k !== "v4-unit"));
+  const list = (kinds || Object.keys(KINDS)).filter((k) => kindOf(k).scheme === "v4" && !(kindOf(k).params.test && wallet.net === "main") && (kinds || !k.endsWith("-unit")));
   const found = [], skipped = [], seen = new Set();
   let empty = 0, maxUsed = -1;
   for (let index = 0; index < max && empty < gap; index++) {
     let used = false;
-    for (const kind of list) {
-      const address = vaultAddress(master, index, kind, wallet.net);
-      if (onStep) onStep(index);
-      const st = await wallet.api.address(address);
+    if (onStep) onStep(index);
+    const looked = await Promise.all(list.map(async (kind) => { const address = vaultAddress(master, index, kind, wallet.net); return { kind, address, st: await wallet.api.address(address) }; }));
+    for (const { kind, address, st } of looked) {
       if (!(st.funded > 0)) continue;
       used = true;
       maxUsed = Math.max(maxUsed, index);

@@ -81,7 +81,7 @@ await throws(() => w.send(B.segwitEncode("tb", 0, new Uint8Array(20).fill(9)), 2
 await throws(() => w.lockVault(v.id), /solve every part/, "an unsolved vault cannot be locked");
 
 let progressed = false;
-const solved = await w.solveVault(v.id, { solver: cpuSolver({ batch: 300 }), onProgress: () => { progressed = true; } });
+const solved = await w.solveVault(v.id, { solver: cpuSolver({ batch: 20 }), onProgress: () => { progressed = true; } });
 ok(solved.status === "sealed" && solved.parts.every((p) => p.state === "solved") && solved.sealed, "solveVault solves, checks and seals every part on the CPU");
 ok(progressed, "progress is reported while solving");
 

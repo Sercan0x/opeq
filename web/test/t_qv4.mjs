@@ -43,5 +43,33 @@ for (let it = 0; it < 700; it++) {
   if (run({ ...tx, ins: [{ ...tx.ins[0], witness: [...w, script] }] }).ok) wrong++;
 }
 ok(wrong === 0, `${tried} mutated witnesses (indices anywhere up to depth 400, swaps, deletions, insertions, bit flips): ${wrong} accepted`);
+const unit = { D: [59, 59, 59, 59, 59, 59, 59, 59, 59], N: 79, pins: 4 };
+ok(Q4.leftFor(unit, [39, 78, 67, 27, 46, 44, 12, 31, 29], [38, 76, 64, 23]) === 120, "arrangements match Espresso's reference: 120");
+ok(Q4.leftFor(unit, [65, 63, 38, 48, 46, 67, 24, 66, 74], [64, 61, 35, 44]) === 240, "arrangements match Espresso's reference: 240");
+ok(Q4.leftFor(unit, [25, 46, 32, 50, 31, 47, 23, 11, 53], [24, 44, 29, 45]) === 360, "arrangements match Espresso's reference: 360");
+ok(Q4.leftFor(params, sol.sel, sol.pin) <= Q4.cutoff(params), `the solved spend leaves a forger at most ${Q4.cutoff(params)} arrangements`);
+let overCut = 0;
+for (let c = 0, seed = 7; c < 400; c++) {
+  const js = []; while (js.length < 9) { seed = (seed * 1103515245 + 12345) % 2147483648; const j = seed % 79; if (!js.includes(j)) js.push(j); }
+  const a = Q4.fromCandidates(unit, js.map((j) => [{ j }]));
+  if (a && Q4.leftFor(unit, a.sel, a.pin) > Q4.cutoff(unit)) overCut++;
+}
+ok(overCut === 0, "the solver never returns a spend over the cutoff");
+const old88 = Q4.build(sha256(new TextEncoder().encode("qv4 compat")), Q4.LEVELS[88]);
+ok(Buffer.from(Q4.p2wsh(old88)).toString("hex") === "00203e699b8a2be9f8b0f696b8bdf3aab7ac25ccc0f18440ba82c241f2141636a6ef", "existing 88-bit vaults keep their address");
+const cparams = { ...params, cells: true };
+const cb = Q4.build(sha256(new TextEncoder().encode("qv4 test")), cparams);
+ok(Buffer.from(Q4.p2wsh(cb)).toString("hex") !== Buffer.from(spk).toString("hex"), "a cell vault has its own address");
+let windowsOk = true; try { Q4.checkWindows(cb.scalars, cparams); } catch { windowsOk = false; }
+ok(windowsOk, "cell scalars: every acceptance window apart, all low-s");
+let overlapRefused = false; try { Q4.checkWindows([cb.scalars[0], cb.scalars[0] + 5n, ...cb.scalars.slice(2)], cparams); } catch { overlapRefused = true; }
+ok(overlapRefused, "overlapping windows are refused");
+let maxHits = 0;
+for (let n = 0; n < 300; n++) { const z = Q4.digests(cb, Q4.withNonce(tpl, n), amount); for (let l = 0; l < 9; l++) maxHits = Math.max(maxHits, Q4.hitsAt(cb, z, l).length); }
+ok(maxHits <= 1, "a cell vault gives at most one hit per position");
+const csol = Q4.solve(cb, tpl, amount, { maxNonces: 200000 });
+const ctx = csol && Q4.witness(cb, csol);
+ok(!!ctx && S.verifyScript(new Uint8Array(0), Q4.p2wsh(cb), flags, { tx: ctx, index: 0, amount, witness: ctx.ins[0].witness }).ok, `cell vault solved at nonce ${csol && csol.nonce} and its spend passes`);
+ok(Q4.leftOfTx(b, tx) === Q4.leftFor(params, sol.sel, sol.pin) && Q4.leftOfTx(cb, ctx) <= 120, "the orders a spend leaves can be read back from the transaction alone");
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

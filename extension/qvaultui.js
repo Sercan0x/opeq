@@ -11,10 +11,10 @@ import { NET } from "./net.js";
 const $ = (id) => document.getElementById(id);
 const NETNAME = NET.mainnet ? "main" : "signet";
 const EXPLORER = NET.mainnet ? "https://mempool.space" : "https://mempool.space/signet";
-const EXPECTED = { "v4-88": 2 ** 42.6, "v4-96": 2 ** 50.6, "v4-test": 2 ** 22, "v4-unit": 2 ** 14 };
-const LABEL = { "v4-88": "88-bit", "v4-96": "96-bit", "v4-test": "test level", "v4-unit": "unit test", "v3-124": "124-bit", "v3-132": "132-bit", "v3-140": "140-bit", "v3-test": "test level" };
+const EXPECTED = { "v4-88": 2 ** 42.6, "v4-96": 2 ** 50.6, "v4-test": 2 ** 18.6, "v4-unit": 2 ** 11.3, "v4c-88": 2 ** 39.8, "v4c-96": 2 ** 47.8, "v4c-test": 2 ** 15.8, "v4c-unit": 2 ** 7.8 };
+const LABEL = { "v4-88": "88-bit", "v4-96": "96-bit", "v4-test": "test level", "v4-unit": "unit test", "v4c-88": "88-bit", "v4c-96": "96-bit", "v4c-test": "test level", "v4c-unit": "unit test", "v3-124": "124-bit", "v3-132": "132-bit", "v3-140": "140-bit", "v3-test": "test level" };
 const V3_SECONDS = { "v3-124": 40, "v3-132": 200, "v3-140": 14000, "v3-test": 2 };
-const SHORT = { "v4-88": "standard, 88-bit", "v4-96": "strong, 96-bit", "v4-test": "test level", "v4-unit": "unit test", "v3-124": "maximum, 124-bit", "v3-132": "maximum, 132-bit", "v3-140": "maximum, 140-bit", "v3-test": "test level" };
+const SHORT = { "v4-88": "standard, 88-bit", "v4-96": "strong, 96-bit", "v4-test": "test level", "v4-unit": "unit test", "v4c-88": "standard, 88-bit", "v4c-96": "strong, 96-bit", "v4c-test": "test level", "v4c-unit": "unit test", "v3-124": "maximum, 124-bit", "v3-132": "maximum, 132-bit", "v3-140": "maximum, 140-bit", "v3-test": "test level" };
 const isV3 = (kind) => QVa.schemeOf(kind) === "v3";
 const V3_MAINNET = false;
 const KIT_KEEP = 24 * 3600 * 1000;
@@ -700,7 +700,7 @@ export function init(u, b) {
   setTimeout(() => goVault(false), 0);
   const level = $("bt-qv-level");
   if (NET.mainnet && V3_MAINNET) for (const [v, t] of [["v3-124", "Maximum, 124-bit (sent to a miner directly)"], ["v3-132", "Maximum, 132-bit (sent to a miner directly)"], ["v3-140", "Maximum, 140-bit (sent to a miner directly)"]]) { const o = el("option", null, t); o.value = v; level.append(o); }
-  if (!NET.mainnet) { const o = el("option", null, "Test level, minutes (test network only)"); o.value = "v4-test"; level.append(o); }
+  if (!NET.mainnet) { const o = el("option", null, "Test level, minutes (test network only)"); o.value = "v4c-test"; level.append(o); }
   $("bt-qv-go").addEventListener("click", act(prepareFlow));
   $("bt-qv-new").addEventListener("click", () => { formOpen = true; paint(); $("bt-qv-amt").focus(); });
   $("bt-qv-find").addEventListener("click", act(findFlow));

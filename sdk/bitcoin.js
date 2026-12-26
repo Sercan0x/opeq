@@ -112,8 +112,9 @@ function percent(v, what) {
   return BigInt(Math.round(v * 100));
 }
 
-const LEVELS = Object.freeze({ standard: "v4-88", strong: "v4-96", test: "v4-test", unit: "v4-unit" });
-const LEVEL_OF = Object.freeze({ "v4-88": "standard", "v4-96": "strong", "v4-test": "test", "v4-unit": "unit" });
+const LEVELS = Object.freeze({ standard: "v4c-88", strong: "v4c-96", test: "v4c-test", unit: "v4c-unit" });
+const OLD_LEVELS = Object.freeze({ standard: "v4-88", strong: "v4-96", test: "v4-test", unit: "v4-unit" });
+const LEVEL_OF = Object.freeze({ "v4-88": "standard", "v4-96": "strong", "v4-test": "test", "v4-unit": "unit", "v4c-88": "standard", "v4c-96": "strong", "v4c-test": "test", "v4c-unit": "unit" });
 const BACKUP_FORMAT = "OPEQ quantum vault backup v1";
 const KIT_KEEP = 24 * 3600 * 1000;
 const MAX_PARTS = 10, MAX_VAULTS = 200, MAX_BACKUP = 2000000;
@@ -545,7 +546,7 @@ export class BitcoinWallet {
     return this.#one(async () => {
       const kind = own(LEVELS, level) ? LEVELS[level] : null;
       if (!kind) throw new Error("level must be standard, strong or test");
-      if ((kind === "v4-test" || kind === "v4-unit") && this.network !== "signet") throw new Error("the test and unit levels are for the test network (signet) only");
+      if ((LEVEL_OF[kind] === "test" || LEVEL_OF[kind] === "unit") && this.network !== "signet") throw new Error("the test and unit levels are for the test network (signet) only");
       if (!Number.isSafeInteger(parts) || parts < 1 || parts > MAX_PARTS) throw new Error(`parts must be 1 to ${MAX_PARTS}`);
       const total = sats(amount);
       await this.#fresh();
@@ -768,7 +769,7 @@ export class BitcoinWallet {
       let kinds;
       if (levels != null) {
         if (!Array.isArray(levels) || !levels.length || levels.some((l) => !own(LEVELS, l))) throw new Error("levels must list standard, strong, test or unit");
-        kinds = levels.map((l) => LEVELS[l]);
+        kinds = levels.flatMap((l) => [LEVELS[l], OLD_LEVELS[l]]);
       }
       await this.#fresh();
       const known = new Set();

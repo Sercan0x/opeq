@@ -19,6 +19,11 @@ export const LEVELS = Object.freeze({
   96: Object.freeze({ D: [55, 58, 59, 59, 59, 59, 59, 59, 59], N: 79, pins: 4 }),
 });
 export const TEST_LEVEL = Object.freeze({ D: [58, 59, 59, 59, 59, 59, 59, 59, 59], N: 79, pins: 4, test: true });
+export const CELL_LEVELS = Object.freeze({
+  88: Object.freeze({ ...ESPRESSO_88, cells: true }),
+  96: Object.freeze({ D: [55, 58, 59, 59, 59, 59, 59, 59, 59], N: 79, pins: 4, cells: true }),
+});
+export const CELL_TEST_LEVEL = Object.freeze({ ...TEST_LEVEL, cells: true });
 export const WITHDRAW_VBYTES = 1100;
 export const vbytes = (tx) => { const base = serializeLegacy(tx).length, total = serializeWitness(tx).length; return Math.ceil((base * 3 + total) / 4); };
 
@@ -37,7 +42,40 @@ function scalar(seed, tag) {
 }
 
 export function vaultSeedV4(seed, params) {
-  return sha256(enc.encode(`OPEQ Quantum v4 seed|${JSON.stringify({ D: params.D, N: params.N, pins: params.pins, test: !!params.test })}`), seed);
+  const id = { D: params.D, N: params.N, pins: params.pins, test: !!params.test };
+  if (params.cells) id.cells = true;
+  return sha256(enc.encode(`OPEQ Quantum v4 seed|${JSON.stringify(id)}`), seed);
+}
+
+const windowOf = (D) => { const b = D - 28; return [1n << BigInt(8 * b - 9), (1n << BigInt(8 * b - 1)) - 1n]; };
+
+function below(s, tag, m) {
+  const bits = m.toString(2).length, mask = (1n << BigInt(bits)) - 1n;
+  for (let ctr = 0; ; ctr++) {
+    const v = big(sha256(enc.encode(`OPEQ Quantum v4 cells|${tag}|${ctr}`), s)) & mask;
+    if (v < m) return v;
+  }
+}
+
+export function checkWindows(scalars, params) {
+  const L = windowOf(Math.max(...params.D))[1];
+  for (const x of scalars) if (x <= L || x > (N - 1n) / 2n) throw new Error("a cell scalar is out of range");
+  const signed = scalars.flatMap((x) => [x, N - x]).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  for (let k = 0; k < signed.length; k++) {
+    const a = signed[k], b = k + 1 < signed.length ? signed[k + 1] : signed[0] + N;
+    if (b - a <= 2n * L) throw new Error("two acceptance windows overlap");
+  }
+}
+
+function cellScalars(s, params) {
+  const n = params.N, L = windowOf(Math.max(...params.D))[1];
+  const lo = L + 1n, hi = (N - 1n) / 2n - L, width = (hi - lo + 1n) / BigInt(n), spread = width - 2n * L - 1n;
+  if (spread < 1n << 200n) throw new Error("cells are too narrow for these lengths");
+  const cells = Array.from({ length: n }, (_, j) => j);
+  for (let k = n - 1; k > 0; k--) { const r = Number(below(s, `order|${k}`, BigInt(k + 1))); [cells[k], cells[r]] = [cells[r], cells[k]]; }
+  const out = cells.map((c, j) => lo + BigInt(c) * width + below(s, `s|${j}`, spread));
+  checkWindows(out, params);
+  return out;
 }
 
 function checkParams(p) {
@@ -117,7 +155,7 @@ export function build(seed, params) {
   checkParams(params);
   if (!(seed instanceof Uint8Array) || seed.length !== 32) throw new Error("vault seed must be 32 bytes");
   const s = vaultSeedV4(seed, params);
-  const scalars = Array.from({ length: params.N }, (_, j) => scalar(s, `s|${j}`));
+  const scalars = params.cells ? cellScalars(s, params) : Array.from({ length: params.N }, (_, j) => scalar(s, `s|${j}`));
   const openings = scalars.map((x) => der(R, x));
   const pool = openings.map(hash160);
   if (new Set(pool.map(hex)).size !== pool.length) throw new Error("commitment collision; use another seed");
@@ -152,12 +190,41 @@ function hits(scalars, z0, z1, D) {
   return out;
 }
 
+export function arrangements(n, h, k, gates, tags) {
+  const tagSet = new Set(tags), memo = new Map();
+  let fact = 1; for (let x = 2; x <= h - k; x++) fact *= x;
+  const go = (used, shown) => {
+    const i = used.length;
+    if (i === k) return fact;
+    const key = `${[...used].sort((a, b) => a - b)}|${[...shown].sort((a, b) => a - b)}`;
+    if (memo.has(key)) return memo.get(key);
+    const gone = new Set([...used, ...shown]);
+    let total = 0;
+    for (const g of gates) {
+      if (used.includes(g)) continue;
+      let at = g + 1, skip = i;
+      while (at < n && (gone.has(at) || skip)) { if (!gone.has(at)) skip--; at++; }
+      if (at < n && tagSet.has(at) && !shown.includes(at)) total += go([...used, g], [...shown, at]);
+    }
+    memo.set(key, total);
+    return total;
+  };
+  return go([], []);
+}
+
+export const cutoff = (params) => { let f = 1; for (let x = 2; x <= params.D.length - params.pins; x++) f *= x; return f; };
+
+export function leftFor(params, sel, pin) {
+  const n = params.N, place = (j) => n - 1 - j;
+  return arrangements(n, params.D.length, params.pins, sel.map((c) => place(typeof c === "number" ? c : c.j)), pin.slice(0, params.pins).map(place));
+}
+
 function assign(params, cand, poolSize) {
   const h = params.D.length;
   const remaining = Array.from({ length: poolSize }, (_, j) => j);
   const sel = [], pin = [];
   const go = (l) => {
-    if (l === h) return true;
+    if (l === h) return leftFor(params, sel, pin) <= cutoff(params);
     for (const c of cand[l]) {
       const at = remaining.indexOf(c.j);
       if (at < 0) continue;
@@ -221,6 +288,8 @@ export function witness(b, sol) {
   program(asm, params, b.pool, b.pub, concrete);
   if (hex(asm.script()) !== hex(b.script)) throw new Error("concrete run produced a different script");
   concrete.pin.forEach((k, l) => { if (k !== sol.pin[l]) throw new Error(`pin ${l} lands on ${k}, the solver expected ${sol.pin[l]}`); });
+  const left = leftFor(params, sol.sel, sol.pin);
+  if (left > cutoff(params)) throw new Error(`this solution leaves a forger ${left} arrangements, more than the cutoff of ${cutoff(params)}`);
   for (const [k, v] of Object.entries(concrete.idx)) vals[k] = numEncode(BigInt(v));
   vals.cosig = cosign(sol.z[h], b.priv);
   const items = b.witnessLabels.map((l) => { const v = vals[l]; if (v === undefined) throw new Error(`no value for ${l}`); return v; });
@@ -246,4 +315,25 @@ export function fromNonce(b, tpl, amount, nonce) {
   for (let l = 0; l < h; l++) { cand[l] = hits(b.scalars, z[l + 1], z[l], params.D[l]); if (!cand[l].length) return null; }
   const a = assign(params, cand, params.N);
   return a ? { nonce, tx, z, ...a } : null;
+}
+
+export const fromCandidates = (params, cand) => assign(params, cand, params.N);
+export const hitsAt = (b, z, l) => hits(b.scalars, z[l + 1], z[l], b.params.D[l]);
+
+export function leftOfTx(b, tx) {
+  const { params } = b, h = params.D.length, items = tx.ins[0].witness, at = {};
+  b.witnessLabels.forEach((label, i) => { at[label] = items[i]; });
+  const openHex = b.openings.map(hex), tagHex = b.openings.map((o) => hex(sha256(o)));
+  const sel = [], pin = [];
+  for (let l = 0; l < h; l++) {
+    const j = openHex.indexOf(hex(at[`S${l}`] || new Uint8Array(0)));
+    if (j < 0) throw new Error(`position ${l} does not open a commitment of this vault`);
+    sel.push(j);
+    if (l < params.pins) {
+      const k = tagHex.indexOf(hex(at[`G${l}`] || new Uint8Array(0)));
+      if (k < 0) throw new Error(`pin ${l} does not show a tag of this vault`);
+      pin.push(k);
+    }
+  }
+  return leftFor(params, sel, pin);
 }
