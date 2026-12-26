@@ -3,6 +3,12 @@ contact_links:
   - name: Report a security problem
     url: https://github.com/Sercan0x/opeq/blob/main/SECURITY.md
     about: Email hello@opeq.io or use Report a vulnerability in the Security tab instead of opening a public issue.
+  - name: Ask a question
+    url: https://github.com/Sercan0x/opeq/discussions
+    about: Questions about using OPEQ or the SDK.
   - name: OPEQ on X
     url: https://x.com/opeqio
     about: News and questions.
+  - name: OPEQ Labs on X
+    url: https://x.com/OPEQLabs
+    about: Development updates.

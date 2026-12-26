@@ -10,6 +10,7 @@ Do not open a public issue for a vulnerability. Email **hello@opeq.io** as descr
 
 - Bug reports: say which edition (Chrome extension, USB, web, SDK or DOKO), the version, the network and the steps that show the problem. Never paste recovery words, vault files or private keys.
 - Ideas: describe the problem first, then the change you have in mind.
+- Questions about using OPEQ or the SDK: ask in [Discussions](https://github.com/Sercan0x/opeq/discussions).
 
 ## Code
 
