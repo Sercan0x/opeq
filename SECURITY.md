@@ -4,7 +4,7 @@ opeq is a mainnet beta. Start with small amounts. There has been no external aud
 
 ## Reporting a vulnerability
 
-Email **hello@opeq.io** with the details and, if possible, steps to reproduce. Please do not open a public issue for security problems. You will get a reply within 72 hours.
+Email **hello@opeq.io** with the details and, if possible, steps to reproduce, or report it privately on GitHub: open the [Security tab](https://github.com/Sercan0x/opeq/security) and choose *Report a vulnerability*. Please do not open a public issue for security problems. You will get a reply within 72 hours.
 
 Useful areas to look at:
 
