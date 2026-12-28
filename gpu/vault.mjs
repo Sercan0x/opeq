@@ -20,7 +20,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const V3_WITHDRAW_VBYTES = 1800;
 const isV3 = (v) => v.scheme === "v3";
 const isV4 = (v) => v.scheme === "v4";
-const v4params = (v) => (v.test ? Q4.TEST_LEVEL : Q4.LEVELS[v.level]);
+const v4params = (v) => (v.cells ? (v.test ? Q4.CELL_TEST_LEVEL : Q4.CELL_LEVELS[v.level]) : v.test ? Q4.TEST_LEVEL : Q4.LEVELS[v.level]);
 const v4vault = (v, k) => Q4.build(QV.vaultSeed(v.master, v.first + k), v4params(v));
 const txHex = (v, tx) => (isV4(v) ? L.hex(L.serializeWitness(tx)) : QV.rawHex(tx));
 const checkV4 = (b, tx, amount) => { const r = S.verifyScript(new Uint8Array(0), Q4.p2wsh(b), S.CONSENSUS | S.F.WITNESS_PUBKEYTYPE | S.F.NULLFAIL | S.F.STRICTENC | S.F.LOW_S | S.F.MINIMALDATA | S.F.CLEANSTACK, { tx, index: 0, amount, witness: tx.ins[0].witness }); if (!r.ok) fail(`a solved withdrawal fails Bitcoin's consensus or relay rules (${r.error}); do not fund this vault`); if (Q4.vbytes(tx) > Q4.WITHDRAW_VBYTES) fail("a solved withdrawal is larger than the size its fee was planned for"); };
@@ -224,10 +224,11 @@ function cmdNew() {
   chmodSync(dir, 0o700);
   const master = newMaster();
   writePrivate(path("master.key"), L.hex(master) + "\n");
-  writeFileSync(path("vault.json"), JSON.stringify({ format: "OPEQ Quantum vault session v1", scheme, level, network, test, first: 0 }, null, 1));
+  const cells = scheme === "v4" && !has("uniform");
+  writeFileSync(path("vault.json"), JSON.stringify({ format: "OPEQ Quantum vault session v1", scheme, level, network, test, ...(cells ? { cells: true } : {}), first: 0 }, null, 1));
   console.log("Write these 24 words on paper. They open your withdrawals. Anyone with them can solve their own spend and take the coins.\n");
   console.log(toWords(master).map((w, i) => `${String(i + 1).padStart(2)}. ${w}`).join("\n"));
-  console.log(`\nvault session created in ${dir} (${scheme}${level && !test ? `, ${level} bits` : ""}, ${network}${test ? ", TEST LEVEL: never fund with real coins" : ""})`);
+  console.log(`\nvault session created in ${dir} (${scheme}${level && !test ? `, ${level} bits` : ""}${cells ? ", each secret in its own cell" : ""}, ${network}${test ? ", TEST LEVEL: never fund with real coins" : ""})`);
   console.log("You will be asked for these words again before the vault is funded.");
 }
 
@@ -430,7 +431,7 @@ async function cmdWithdraw() {
 }
 
 const usage = `usage:
-  node gpu/vault.mjs new <dir> [--network main|signet|regtest] [--scheme v3|v4|v1] [--level 124|132|140 for v3, 88|96 for v4] [--test-level]
+  node gpu/vault.mjs new <dir> [--network main|signet|regtest] [--scheme v3|v4|v1] [--level 124|132|140 for v3, 88|96 for v4] [--test-level] [--uniform: a v4 vault without cells, as before 1.24]
   node gpu/vault.mjs plan <dir> --amount <sats> --tranches <n> --withdraw-fee-rate <sat/vB> --fund-fee-rate <sat/vB> --hot <addr,...> --change <addr> --utxo <txid:vout:sats:addr> [--utxo ...]
   node gpu/vault.mjs signed <dir> <signed PSBT file>
   node gpu/vault.mjs solve <dir> [--threads n]
