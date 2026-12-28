@@ -11,7 +11,7 @@ import { NET } from "./net.js";
 const $ = (id) => document.getElementById(id);
 const NETNAME = NET.mainnet ? "main" : "signet";
 const EXPLORER = NET.mainnet ? "https://mempool.space" : "https://mempool.space/signet";
-const EXPECTED = { "v4-88": 2 ** 42.6, "v4-96": 2 ** 50.6, "v4-test": 2 ** 18.6, "v4-unit": 2 ** 11.3, "v4c-88": 2 ** 39.8, "v4c-96": 2 ** 47.8, "v4c-test": 2 ** 15.8, "v4c-unit": 2 ** 7.8 };
+const EXPECTED = { "v4-88": 2 ** 42.7, "v4-96": 2 ** 50.7, "v4-test": 2 ** 18.7, "v4-unit": 2 ** 11.3, "v4c-88": 2 ** 39.8, "v4c-96": 2 ** 47.8, "v4c-test": 2 ** 15.8, "v4c-unit": 2 ** 7.8 };
 const LABEL = { "v4-88": "88-bit", "v4-96": "96-bit", "v4-test": "test level", "v4-unit": "unit test", "v4c-88": "88-bit", "v4c-96": "96-bit", "v4c-test": "test level", "v4c-unit": "unit test", "v3-124": "124-bit", "v3-132": "132-bit", "v3-140": "140-bit", "v3-test": "test level" };
 const V3_SECONDS = { "v3-124": 40, "v3-132": 200, "v3-140": 14000, "v3-test": 2 };
 const SHORT = { "v4-88": "standard, 88-bit", "v4-96": "strong, 96-bit", "v4-test": "test level", "v4-unit": "unit test", "v4c-88": "standard, 88-bit", "v4c-96": "strong, 96-bit", "v4c-test": "test level", "v4c-unit": "unit test", "v3-124": "maximum, 124-bit", "v3-132": "maximum, 132-bit", "v3-140": "maximum, 140-bit", "v3-test": "test level" };
