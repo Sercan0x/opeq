@@ -7,6 +7,7 @@ import WGSL from "./qv4wgsl.js";
 const SEQ = 536870912;
 const PER = 4, WG = 128;
 const CHUNK = 65535 * WG * PER;
+export const HIT_CAP = 4095;
 const words = (b) => { const o = new Uint32Array(b.length / 4); for (let i = 0; i < o.length; i++) o[i] = ((b[4 * i] << 24) | (b[4 * i + 1] << 16) | (b[4 * i + 2] << 8) | b[4 * i + 3]) >>> 0; return o; };
 const pow2 = (k) => { const o = new Uint32Array(8); o[7 - Math.floor(k / 32)] = (1 << (k % 32)) >>> 0; return o; };
 
@@ -99,8 +100,16 @@ export class V4Gpu {
     await rOut.mapAsync(GPUMapMode.READ); const o = new Uint32Array(rOut.getMappedRange()).slice(); rOut.unmap();
     await rDbg.mapAsync(GPUMapMode.READ); const dbg = new Uint32Array(rDbg.getMappedRange()).slice(); rDbg.unmap();
     [prmBuf, outBuf, dbgBuf, rOut, rDbg].forEach((x) => x.destroy());
-    const n = Math.min(o[0], 4095);
+    const n = Math.min(o[0], HIT_CAP);
     return { found: o[0], hits: Array.from(o.subarray(1, 1 + n)).sort((x, y) => x - y), dbg };
+  }
+
+  async allHits(base, count, first) {
+    const r = first || (await this.run(base, count));
+    if (r.found <= HIT_CAP || count <= 1) return r.hits;
+    const part = Math.ceil(count / 8), out = [];
+    for (let b = base; b < base + count; b += part) out.push(...(await this.allHits(b, Math.min(part, base + count - b))));
+    return out;
   }
 
   async solve({ startNonce = 0, onProgress, shouldStop, chunk = CHUNK } = {}) {
@@ -118,7 +127,7 @@ export class V4Gpu {
         next = j + 1 < bases.length ? this.run(bases[j + 1], Math.min(chunk, SEQ - bases[j + 1])) : null;
         const r = await cur;
         tried += Math.min(chunk, SEQ - bases[j]);
-        for (const off of r.hits) {
+        for (const off of await this.allHits(bases[j], Math.min(chunk, SEQ - bases[j]), r)) {
           const sol = Q4.fromNonce(this.b, this.tpl, this.amount, seq * SEQ + off);
           if (sol) { if (next) await next.catch(() => null); return sol; }
         }
