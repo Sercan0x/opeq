@@ -83,6 +83,19 @@ function checkParams(p) {
   const h = p.D.length;
   if (h < 2 || h > 12 || p.pins < 0 || p.pins > h || p.D.some((D) => !Number.isInteger(D) || D < 48 || D > 60) || p.N < h + p.pins) throw new Error("bad vault parameters");
   if (!p.test && levelBits(p) < 80) throw new Error(`these parameters give ${levelBits(p).toFixed(1)} bits`);
+  if (!spendable(p)) throw new Error("these parameters give no spend: no choice of openings meets the pins and the arrangement cutoff");
+}
+
+function spendable(p) {
+  const h = p.D.length;
+  let seed = 0x9e3779b9;
+  const next = (m) => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed % m; };
+  for (let t = 0; t < 2000; t++) {
+    const picked = [];
+    while (picked.length < h) { const j = next(p.N); if (!picked.includes(j)) picked.push(j); }
+    if (assign(p, picked.map((j) => [{ j }]), p.N)) return true;
+  }
+  return false;
 }
 
 class Asm {

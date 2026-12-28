@@ -71,5 +71,9 @@ const csol = Q4.solve(cb, tpl, amount, { maxNonces: 200000 });
 const ctx = csol && Q4.witness(cb, csol);
 ok(!!ctx && S.verifyScript(new Uint8Array(0), Q4.p2wsh(cb), flags, { tx: ctx, index: 0, amount, witness: ctx.ins[0].witness }).ok, `cell vault solved at nonce ${csol && csol.nonce} and its spend passes`);
 ok(Q4.leftOfTx(b, tx) === Q4.leftFor(params, sol.sel, sol.pin) && Q4.leftOfTx(cb, ctx) <= 120, "the orders a spend leaves can be read back from the transaction alone");
+let noSpend = null; try { Q4.build(sha256(new TextEncoder().encode("no spend")), { D: [59, 59], N: 8, pins: 2, test: true }); } catch (e) { noSpend = e.message; }
+ok(/give no spend/.test(noSpend || ""), "parameters that give no spend are refused when the vault is built");
+let solvable = true; for (const p of [Q4.LEVELS[88], Q4.LEVELS[96], Q4.CELL_LEVELS[88], Q4.CELL_LEVELS[96], Q4.TEST_LEVEL, Q4.CELL_TEST_LEVEL]) { try { Q4.build(sha256(new TextEncoder().encode("spend")), p); } catch { solvable = false; } }
+ok(solvable, "every level the wallet offers passes the same check");
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
