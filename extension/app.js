@@ -474,6 +474,7 @@ function initTabs() {
 async function showWallet() {
   show("v-wallet");
   setDrive("on", `wallet unlocked, ${NET.name}`);
+  if ($("pane-earn")) EN.hide();
   if (NET.vault && $("pane-vaults")) { SV.hide(); SQ.hide(); if (!$("pane-vaults").classList.contains("hidden")) SV.refresh().then(() => SQ.refresh()).catch((e) => { $("sv-err").textContent = e.message; }); }
   await refreshWallet();
   refreshPorts();
@@ -1079,6 +1080,7 @@ function lockVault(reason) {
   if (session.master) session.master.fill(0);
   try { evm.stop(); } catch {}
   try { SV.hide(); SQ.hide(); } catch {}
+  try { EN.hide(); } catch {}
   try { BR.stopSol(); if ($("b-st")) $("b-st").textContent = ""; } catch {}
   if (session.macRaw) session.macRaw.fill(0);
   session.master = null;
@@ -1778,8 +1780,9 @@ async function init() {
     if ($("tab-stake")) $("tab-stake").remove();
     if ($("pane-stake")) $("pane-stake").remove();
   }
-  if (NET.earnTable && $("pane-earn")) {
-    setEarnTable(NET.earnTable);
+  let earnOn = false;
+  if (NET.earnTable && $("pane-earn")) { try { setEarnTable(NET.earnTable); earnOn = true; } catch { earnOn = false; } }
+  if (earnOn) {
     EN.init({ $, NET, ask, log, planTopup, run, session: () => session, rpc: () => rpc,
       tag: () => ({ tag: NET.mainnet ? "Solana mainnet, real funds" : "Solana devnet, test funds" }),
       guard: (fn) => guard("er-err", "er-ok", fn), ok: (t) => { $("er-ok").textContent = t; },

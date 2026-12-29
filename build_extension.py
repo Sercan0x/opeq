@@ -78,6 +78,8 @@ def config(args):
             raise SystemExit("--bridge-fee-bps must be 1..100 with --bridge-fee-to <lowercase EVM address>")
     cfg["prices"] = "https://rpc.opeq.io"
     if EARN_TABLE:
+        if not re.fullmatch(r"[1-9A-HJ-NP-Za-km-z]{32,44}", EARN_TABLE):
+            raise SystemExit("EARN_TABLE is not a base58 address")
         cfg["earnTable"] = EARN_TABLE
     cfg["bridge"] = {"api": "https://api.relay.link", "feeBps": args.bridge_fee_bps or 0, "feeTo": args.bridge_fee_to or ""}
     return cfg
