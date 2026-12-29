@@ -38,7 +38,7 @@ async function load() {
   const rpc = x.rpc();
   const ctx = {};
   for (const name of Object.keys(E.ASSETS)) ctx[name] = await E.context(rpc, name);
-  const tbl = await E.table(rpc, Object.values(ctx));
+  const tbl = await E.table(rpc);
   const pos = {};
   for (const name of Object.keys(ctx)) pos[name] = await E.position(rpc, me(), ctx[name]);
   state = { ctx, tbl, pos, rate: await rates() };
