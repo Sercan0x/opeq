@@ -62,7 +62,7 @@ function card(name) {
 
 export async function refresh() {
   if (!x || !x.session()) return;
-  const list = x.$("en-list");
+  const list = x.$("er-list");
   list.replaceChildren(el("p", "hint", "Loading..."));
   await load();
   list.replaceChildren(...Object.keys(E.ASSETS).map(card));
@@ -83,9 +83,9 @@ const notes = (name) => [
 
 async function depositFlow() {
   const s = state || (await load());
-  const name = x.$("en-asset").value;
+  const name = x.$("er-asset").value;
   const c = s.ctx[name];
-  const amount = T.parseAmount(x.$("en-amt").value, c.asset.decimals);
+  const amount = T.parseAmount(x.$("er-amt").value, c.asset.decimals);
   const keep = name === "SOL" ? 30000000n : 0n;
   const have = await balanceOf(name);
   if (amount + keep > have) throw new Error(name === "SOL" ? `the wallet has ${fmt(have, 9)} SOL; keep about 0.03 SOL for fees and account deposits` : `the wallet has ${fmt(have, c.asset.decimals)} ${c.asset.symbol}`);
@@ -101,7 +101,7 @@ async function depositFlow() {
   const sig = await x.run("depositing, grinding the signature", plan.ixs, top, { cu: CU, tables: [s.tbl], spend: name === "SOL" ? amount : 0n });
   x.log(`deposited ${fmt(amount, c.asset.decimals)} ${c.asset.symbol} to Jupiter Lend: ${sig}`, "ok");
   x.ok(`Deposited ${fmt(amount, c.asset.decimals)} ${c.asset.symbol}. It earns from now on.`);
-  x.$("en-amt").value = "";
+  x.$("er-amt").value = "";
   await refresh();
 }
 
@@ -126,10 +126,10 @@ async function withdraw(name, opts, label) {
 
 async function withdrawSome(name) {
   const c = state.ctx[name];
-  const text = x.$("en-amt").value.trim();
+  const text = x.$("er-amt").value.trim();
   if (!text) throw new Error(`enter the amount of ${c.asset.symbol} to withdraw in the amount box, then press Withdraw some`);
   await withdraw(name, { amount: T.parseAmount(text, c.asset.decimals) }, `Withdraw ${c.asset.symbol} from Earn`);
-  x.$("en-amt").value = "";
+  x.$("er-amt").value = "";
 }
 
 async function withdrawAll(name) {
@@ -139,6 +139,6 @@ async function withdrawAll(name) {
 
 export function init(ctx) {
   x = ctx;
-  x.$("en-go").addEventListener("click", () => x.guard(depositFlow));
-  x.$("en-refresh").addEventListener("click", () => x.guard(refresh));
+  x.$("er-go").addEventListener("click", () => x.guard(depositFlow));
+  x.$("er-refresh").addEventListener("click", () => x.guard(refresh));
 }

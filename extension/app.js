@@ -1782,10 +1782,10 @@ async function init() {
     setEarnTable(NET.earnTable);
     EN.init({ $, NET, ask, log, planTopup, run, session: () => session, rpc: () => rpc,
       tag: () => ({ tag: NET.mainnet ? "Solana mainnet, real funds" : "Solana devnet, test funds" }),
-      guard: (fn) => guard("en-err", "en-ok", fn), ok: (t) => { $("en-ok").textContent = t; },
+      guard: (fn) => guard("er-err", "er-ok", fn), ok: (t) => { $("er-ok").textContent = t; },
       fee: async (cu) => `about ${sol(await networkFee(cu))} SOL`,
       execSize: (inner, tables) => session.execSize(inner, tables) });
-    $("tab-earn").addEventListener("click", () => guard("en-err", null, () => EN.refresh()));
+    $("tab-earn").addEventListener("click", () => guard("er-err", null, () => EN.refresh()));
   } else {
     if ($("tab-earn")) $("tab-earn").remove();
     if ($("pane-earn")) $("pane-earn").remove();
