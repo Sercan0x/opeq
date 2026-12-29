@@ -90,5 +90,8 @@ ok(p.shares === 9304387n && p.assets === (9304387n * price) / 1000000000000n, "a
 const other = tok.slice(); other.set(T.WSOL, 32);
 ok((await E.position(posRpc(other), wallet, usdc)).shares === 0n, "a token account owned by someone else counts as no position");
 
+ok(E.earnAssetOf(b58encode(E.ASSETS.USDC.jl)) === "USDC" && E.earnAssetOf(b58encode(E.ASSETS.SOL.jl)) === "SOL" && E.earnAssetOf(b58encode(T.WSOL)) === null, "share token mints map to their Earn asset, other mints to none");
+ok((await E.exchangePrice(mockRpc({ owner: E.LENDING, data: lendingData() }), "USDC")) === price, "the portfolio reads the share price from the lending account");
+ok((await E.exchangePrice(mockRpc({ owner: T.TOKEN, data: lendingData() }), "USDC")) === null && (await E.exchangePrice(mockRpc({ owner: E.LENDING, data: lendingData({ price: 1n }) }), "USDC")) === null, "a wrong owner or an absurd price gives no portfolio value instead of a wrong one");
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

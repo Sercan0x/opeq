@@ -155,3 +155,14 @@ export async function table(rpc) {
   if (t.addresses.length !== want.length || !want.every((k, i) => eq(k, t.addresses[i]))) throw new Error("the Earn lookup table does not hold the expected Jupiter Lend accounts");
   return { key: TABLE, addresses: t.addresses };
 }
+
+export const earnAssetOf = (mint) => Object.keys(ASSETS).find((n) => b58encode(ASSETS[n].jl) === mint) || null;
+
+export async function exchangePrice(rpc, asset) {
+  const ad = addresses(asset);
+  const acc = await rpc.account(ad.lending);
+  if (!acc || !eq(acc.owner, LENDING)) return null;
+  const l = parseLending(acc.data);
+  if (!eq(l.fToken, ad.fToken) || l.tokenPrice < PRICE || l.tokenPrice > 10n * PRICE) return null;
+  return l.tokenPrice;
+}
