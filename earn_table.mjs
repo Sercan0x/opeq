@@ -61,7 +61,10 @@ if (cmd === "key") {
   const key = loadKey();
   const list = await entries(rpc);
   list.forEach((k, i) => console.log(`${String(i).padStart(2)} ${b58encode(k)}`));
-  const slot = await rpc.call("getSlot", [{ commitment: "finalized" }]);
+  const tip = await rpc.call("getSlot", [{ commitment: "finalized" }]);
+  const blocks = await rpc.call("getBlocks", [tip - 60, tip - 20, { commitment: "finalized" }]);
+  if (!Array.isArray(blocks) || !blocks.length) throw new Error("could not find a recent block slot");
+  const slot = blocks[blocks.length - 1];
   const { key: table, bump } = findPda([key.pub, u64(BigInt(slot))], E.TABLE_PROGRAM);
   const bal = BigInt(await rpc.balance(key.pub));
   console.log(`table key ${b58encode(key.pub)} holds ${Number(bal) / 1e9} SOL; the table would be ${b58encode(table)}`);
