@@ -98,7 +98,7 @@ export function depositPlan(wallet, c, amount) {
   return { ixs, minShares, expectShares: sharesFor(amount, c.price) };
 }
 
-export function withdrawPlan(wallet, c, { amount = null, shares = null }) {
+export function withdrawPlan(wallet, c, { amount = null, shares = null, closeShares = false }) {
   const isSol = eq(c.asset.mint, T.WSOL);
   const from = T.ata(wallet, c.fToken, T.TOKEN), to = T.ata(wallet, c.asset.mint, T.TOKEN);
   let core, expect;
@@ -115,6 +115,7 @@ export function withdrawPlan(wallet, c, { amount = null, shares = null }) {
   }
   const ixs = [T.createAtaIdempotent(wallet, wallet, c.asset.mint), [LENDING, withdrawMetas(wallet, c, from, to), core]];
   if (isSol) ixs.push(T.closeAccount(to, wallet, wallet));
+  if (shares != null && closeShares) ixs.push(T.closeAccount(from, wallet, wallet));
   return { ixs, ...expect };
 }
 
