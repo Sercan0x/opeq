@@ -158,7 +158,7 @@ async function withdraw(name, how) {
   const c = s.ctx[name], p = s.pos[name];
   if (p.shares <= 0n) throw new Error(`there is no ${c.asset.symbol} in Earn in this wallet`);
   let opts;
-  if (how === "all") opts = { shares: p.shares };
+  if (how === "all") opts = { shares: p.shares, closeShares: true };
   else {
     const amount = T.parseAmount(x.$("er-amt").value, c.asset.decimals);
     if (amount < MIN_UNITS) throw new Error("that amount is too small for Jupiter Lend");
@@ -178,6 +178,7 @@ async function withdraw(name, how) {
   const n = [];
   if (free != null && plan.assets > free) n.push({ text: `Jupiter Lend reports about ${fmt(free, c.asset.decimals)} ${c.asset.symbol} free to pay out right now. If the pool is short, this withdrawal fails and nothing moves.`, warn: true });
   if (name === "SOL") n.push({ text: "SOL comes back unwrapped; any wrapped SOL already in this wallet is unwrapped too." });
+  if (opts.closeShares) n.push({ text: `The empty ${c.asset.jlSymbol} account is closed and its deposit of about 0.002 SOL comes back to this wallet.` });
   if (top.note) n.push({ text: top.note.trim() });
   if (!(await x.ask({ ...x.tag(), title: how === "all" ? `Withdraw all ${c.asset.symbol} from Earn` : `Withdraw ${c.asset.symbol} from Earn`, rows, notes: n }, "Withdraw"))) return;
   const sig = await x.run("withdrawing, grinding the signature", plan.ixs, top, { cu: CU, tables: [s.tbl], spend: rent });
