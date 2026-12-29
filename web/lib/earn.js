@@ -126,11 +126,11 @@ export async function position(rpc, wallet, c) {
   return { account: acc, shares, assets: assetsFor(shares, c.price) };
 }
 
-export function tableEntries(rewards) {
+export function tableEntries() {
   const out = [LENDING, LIQUIDITY, T.TOKEN, T.ATA_PROG, SYSTEM];
   for (const name of Object.keys(ASSETS)) {
     const c = addresses(name);
-    out.push(c.asset.mint, c.fToken, c.lending, c.admin, c.liquidity, c.reserve, c.rateModel, c.supply, c.vault, rewards[name]);
+    out.push(c.asset.mint, c.fToken, c.lending, c.admin, c.liquidity, c.reserve, c.rateModel, c.supply, c.vault);
   }
   const seen = new Set();
   return out.filter((k) => { const id = b58encode(k); if (seen.has(id)) return false; seen.add(id); return true; });
@@ -145,13 +145,13 @@ export function parseTable(data) {
   return { deactivation, frozen, addresses };
 }
 
-export async function table(rpc, contexts) {
+export async function table(rpc) {
   if (!TABLE) throw new Error("Earn is not set up in this build");
   const acc = await rpc.account(TABLE);
   if (!acc || !eq(acc.owner, TABLE_PROGRAM)) throw new Error("the Earn lookup table was not found on chain");
   const t = parseTable(acc.data);
   if (!t.frozen || t.deactivation !== 0xffffffffffffffffn) throw new Error("the Earn lookup table can still be changed, refusing to use it");
-  const want = tableEntries(Object.fromEntries(contexts.map((c) => [c.asset.symbol, c.rewards])));
+  const want = tableEntries();
   if (t.addresses.length !== want.length || !want.every((k, i) => eq(k, t.addresses[i]))) throw new Error("the Earn lookup table does not hold the expected Jupiter Lend accounts");
   return { key: TABLE, addresses: t.addresses };
 }

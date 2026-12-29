@@ -46,9 +46,8 @@ async function send(rpc, label, ixs, key) {
 }
 
 async function entries(rpc) {
-  const cs = [];
-  for (const name of Object.keys(E.ASSETS)) cs.push(await E.context(rpc, name));
-  return E.tableEntries(Object.fromEntries(cs.map((c) => [c.asset.symbol, c.rewards])));
+  for (const name of Object.keys(E.ASSETS)) await E.context(rpc, name);
+  return E.tableEntries();
 }
 
 if (cmd === "key") {
@@ -76,9 +75,7 @@ if (cmd === "key") {
 } else if (cmd === "verify") {
   const rpc = new Rpc(rpcUrl());
   E.setTable(arg);
-  const cs = [];
-  for (const name of Object.keys(E.ASSETS)) cs.push(await E.context(rpc, name));
-  const t = await E.table(rpc, cs);
+  const t = await E.table(rpc);
   console.log(`ok: ${b58encode(t.key)} is frozen and holds exactly the ${t.addresses.length} expected Jupiter Lend accounts`);
 } else {
   console.log("node earn_table.mjs key | plan | create [--send] | verify <table>");

@@ -71,18 +71,17 @@ await rejects(E.context(mockRpc({ owner: E.LENDING, data: lendingData({ reserve:
 await rejects(E.context(mockRpc({ owner: E.LENDING, data: lendingData({ price: 500000000000n }) }), "USDC"), /out of range/, "an exchange price below 1 is refused");
 await rejects(E.context(mockRpc({ owner: E.LENDING, data: lendingData() }, T.TOKEN), "USDC"), /rewards/, "a rewards account owned by another program is refused");
 
-const entries = E.tableEntries({ USDC: pubkey(LIVE.USDC.rewards), SOL: pubkey(LIVE.SOL.rewards) });
-ok(entries.length === 23 && !entries.some((k) => eq(k, wallet)), "the lookup table holds 23 shared Jupiter Lend accounts and nothing of any wallet");
+const entries = E.tableEntries();
+ok(entries.length === 21 && !entries.some((k) => eq(k, wallet)) && !entries.some((k) => eq(k, pubkey(LIVE.USDC.rewards)) || eq(k, pubkey(LIVE.SOL.rewards))), "the lookup table holds the 21 derived Jupiter Lend accounts: nothing of any wallet, nothing Jupiter can repoint");
 const tableData = (frozen, list) => { const b = new Uint8Array(56 + 32 * list.length); b[0] = 1; b.set(u64(0xffffffffffffffffn), 4); b[21] = frozen ? 0 : 1; list.forEach((k, i) => b.set(k, 56 + 32 * i)); return b; };
 E.setTable("6R8wV8n13NRumP6CcMsTqFu8mz6EBTbkmZQg3CyZbNcJ");
-const cs = [usdc, solc].map((c) => ({ ...c, asset: c.asset }));
 const tRpc = (data) => mockRpc(null, E.REWARDS, { owner: E.TABLE_PROGRAM, data });
-ok((await E.table(tRpc(tableData(true, entries)), cs)).addresses.length === 23, "a frozen table with exactly the expected accounts is used");
-await rejects(E.table(tRpc(tableData(false, entries)), cs), /still be changed/, "a table that can still be changed is refused");
-await rejects(E.table(tRpc(tableData(true, [...entries.slice(0, 22), wallet])), cs), /expected/, "a table with one account swapped is refused");
-await rejects(E.table(tRpc(tableData(true, entries.slice(0, 22))), cs), /expected/, "a table missing an account is refused");
+ok((await E.table(tRpc(tableData(true, entries)))).addresses.length === 21, "a frozen table with exactly the expected accounts is used");
+await rejects(E.table(tRpc(tableData(false, entries))), /still be changed/, "a table that can still be changed is refused");
+await rejects(E.table(tRpc(tableData(true, [...entries.slice(0, 20), wallet]))), /expected/, "a table with one account swapped is refused");
+await rejects(E.table(tRpc(tableData(true, entries.slice(0, 20)))), /expected/, "a table missing an account is refused");
 E.setTable(null);
-await rejects(E.table(tRpc(tableData(true, entries)), cs), /not set up/, "without a table address Earn is off");
+await rejects(E.table(tRpc(tableData(true, entries))), /not set up/, "without a table address Earn is off");
 
 const posRpc = (data) => ({ account: async () => ({ owner: T.TOKEN, data }) });
 const tok = new Uint8Array(165); tok.set(usdc.fToken, 0); tok.set(wallet, 32); tok.set(u64(9304387n), 64);
