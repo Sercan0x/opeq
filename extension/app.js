@@ -18,7 +18,7 @@ import * as SV from "./solvaultui.js";
 import * as SQ from "./squadsui.js";
 import * as ST from "./stakeui.js";
 import * as EN from "./earnui.js";
-import { setTable as setEarnTable } from "./lib/earn.js";
+import { setTable as setEarnTable, earnAssetOf, exchangePrice, assetsFor, ASSETS as EARN_ASSETS } from "./lib/earn.js";
 import * as BR from "./bridge.js";
 
 const PROGRAM = NET.program;
@@ -585,8 +585,14 @@ async function paintUsd() {
   const owner = session.id, mine = tokensOwner === owner, list = mine ? tokens : [];
   const fee = feeSeen && feeSeen.id === owner ? feeSeen.bal : 0n;
   const publish = (items) => { if (mine) document.dispatchEvent(new CustomEvent("opeq:holdings", { detail: { vault: owner, net: "sol", items } })); };
+  const earnMints = NET.mainnet ? list.filter((t) => earnAssetOf(t.mint) && t.amount > 0n) : [];
+  const under = new Map();
+  for (const t of earnMints) {
+    const name = earnAssetOf(t.mint);
+    try { const price = await exchangePrice(rpc, name); if (price) under.set(t.mint, { amount: assetsFor(t.amount, price), mint: b58encode(EARN_ASSETS[name].mint), decimals: EARN_ASSETS[name].decimals }); } catch {}
+  }
   let px;
-  try { px = await pricesFor([SOL_MINT, ...list.map((t) => t.mint)]); } catch {
+  try { px = await pricesFor([SOL_MINT, ...list.map((t) => t.mint), ...[...under.values()].map((u) => u.mint)]); } catch {
     if (g !== usdGen) return;
     box.classList.add("hidden");
     publish([...(lamports + fee > 0n ? [{ net: "sol", amount: Number(lamports + fee) / 1e9, coin: "solana" }] : []), ...list.filter((t) => t.amount > 0n).map(() => ({ net: "sol", usd: null }))]);
@@ -598,10 +604,11 @@ async function paintUsd() {
   let total = solUsd || 0, unpriced = 0;
   const held = lamports + fee > 0n ? [{ net: "sol", usd: PX.usdOf(lamports + fee, 9, px[SOL_MINT]), coin: "solana" }] : [];
   for (const t of list) {
-    const raw = PX.usdOf(t.amount, t.decimals, px[t.mint]);
-    const v = listedMint(t.mint) ? raw : PX.sellable(raw, (pxMemo.get(t.mint) || {}).liq);
+    const u = under.get(t.mint);
+    const raw = u ? PX.usdOf(u.amount, u.decimals, px[u.mint]) : PX.usdOf(t.amount, t.decimals, px[t.mint]);
+    const v = u || listedMint(t.mint) ? raw : PX.sellable(raw, (pxMemo.get(t.mint) || {}).liq);
     if (v === null) unpriced++; else total += v;
-    if (t.amount > 0n) held.push(v === null ? { net: "sol", usd: null } : { net: "sol", usd: v, mint: t.mint });
+    if (t.amount > 0n) held.push(v === null ? { net: "sol", usd: null } : u ? (u.mint === SOL_MINT ? { net: "sol", usd: v, coin: "solana" } : { net: "sol", usd: v, mint: u.mint }) : { net: "sol", usd: v, mint: t.mint });
     const cell = document.querySelector(`#t-list [data-usd="${t.mint}"]`);
     if (cell) cell.textContent = PX.formatUsd(v);
   }
