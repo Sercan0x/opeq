@@ -137,12 +137,13 @@ export function tableEntries() {
 }
 
 export function parseTable(data) {
-  if (!data || data.length < 56 || data[0] !== 1) throw new Error("not an address lookup table");
+  if (!data || data.length < 56 || new DataView(data.buffer, data.byteOffset, 4).getUint32(0, true) !== 1) throw new Error("not an address lookup table");
   const deactivation = new DataView(data.buffer, data.byteOffset + 4, 8).getBigUint64(0, true);
   const frozen = data[21] === 0;
+  const authority = frozen ? null : data.slice(22, 54);
   const addresses = [];
   for (let o = 56; o + 32 <= data.length; o += 32) addresses.push(data.slice(o, o + 32));
-  return { deactivation, frozen, addresses };
+  return { deactivation, frozen, authority, addresses };
 }
 
 export async function table(rpc) {
