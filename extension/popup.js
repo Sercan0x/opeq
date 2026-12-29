@@ -63,6 +63,7 @@ const GO = {
   tokens: () => openTab(evmOn() ? "etab-toks" : "tab-tokens", "Tokens"),
   multisig: () => openTab(evmOn() ? "etab-ms" : "tab-vaults", "Multisig"),
   stake: () => openTab("tab-stake", "Stake"),
+  earn: () => openTab("tab-earn", "Earn"),
   keys: () => { if (btcView()) { screen("bkeys", "Keys"); btcKeys(true); return; } openTab(evmOn() ? "etab-keys" : "tab-keys", "Keys"); },
   activity: () => { const bus = document.querySelector(".bus"); if (bus) bus.open = true; screen("log", "Activity"); },
   expand: () => $("p-expand").click(),
@@ -129,6 +130,7 @@ function sync() {
   const btcOn = $("btc-view") && !$("btc-view").classList.contains("hidden");
   const slot = document.querySelector(btcOn ? "#bt-cpu .chain-slot" : evmOn() ? "#e-cpu .chain-slot" : "#cpu .chain-slot");
   if ($("go-stake")) $("go-stake").classList.toggle("hidden", btcOn || evmOn());
+  if ($("go-earn")) $("go-earn").classList.toggle("hidden", btcOn || evmOn() || !$("tab-earn"));
   if (slot && $("chainbar").parentElement !== slot) slot.append($("chainbar"));
   const ports = [...$("ports").children];
   const at = ports.findIndex((b) => b.classList.contains("active"));
