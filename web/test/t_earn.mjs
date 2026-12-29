@@ -93,5 +93,8 @@ ok((await E.position(posRpc(other), wallet, usdc)).shares === 0n, "a token accou
 ok(E.earnAssetOf(b58encode(E.ASSETS.USDC.jl)) === "USDC" && E.earnAssetOf(b58encode(E.ASSETS.SOL.jl)) === "SOL" && E.earnAssetOf(b58encode(T.WSOL)) === null, "share token mints map to their Earn asset, other mints to none");
 ok((await E.exchangePrice(mockRpc({ owner: E.LENDING, data: lendingData() }), "USDC")) === price, "the portfolio reads the share price from the lending account");
 ok((await E.exchangePrice(mockRpc({ owner: T.TOKEN, data: lendingData() }), "USDC")) === null && (await E.exchangePrice(mockRpc({ owner: E.LENDING, data: lendingData({ price: 1n }) }), "USDC")) === null, "a wrong owner or an absurd price gives no portfolio value instead of a wrong one");
+const ra = E.withdrawPlan(wallet, usdc, { shares: 5n * 1000000n, closeShares: true });
+ok(ra.ixs.at(-1)[2][0] === 9 && eq(ra.ixs.at(-1)[1][0][0], T.ata(wallet, usdc.fToken)) && eq(ra.ixs.at(-1)[1][1][0], wallet), "withdraw all closes the emptied share account and returns its rent to this wallet");
+ok(E.withdrawPlan(wallet, usdc, { amount: 1000000n }).ixs.at(-1)[2][0] !== 9, "a partial withdraw keeps the share account");
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

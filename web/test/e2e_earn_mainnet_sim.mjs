@@ -41,8 +41,8 @@ for (const name of ["USDC", "SOL"]) {
   const w = E.withdrawPlan(who, c, { amount: amount / 2n });
   const r2 = await sim(`withdraw ${name} from the holder's existing position`, who, w.ixs, [jl, under, who]);
   if (!r2.err) console.log(`  jl after: ${r2.after[0].amount} (was ${jlShares}, max burn ${w.maxShares})`);
-  const rAll = await sim(`redeem the whole position ${name}`, who, E.withdrawPlan(who, c, { shares: jlShares }).ixs, [jl, under, who]);
-  if (!rAll.err) console.log(`  jl after: ${rAll.after[0].amount}`);
+  const rAll = await sim(`redeem the whole position ${name}`, who, E.withdrawPlan(who, c, { shares: jlShares, closeShares: true }).ixs, [jl, under, who]);
+  if (!rAll.err) console.log(`  jl account after: ${rAll.after[0].lamports === 0n ? "closed, rent back" : "still open " + rAll.after[0].amount}`);
   const both = [...d.ixs, ...E.withdrawPlan(who, c, { amount: amount / 2n }).ixs];
   const r3 = await sim(`deposit then withdraw half ${name}`, who, both, [jl, under, who]);
   if (!r3.err) console.log(`  jl left: ${r3.after[0].amount}`);
