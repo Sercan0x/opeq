@@ -43,7 +43,7 @@ def deploy():
         {"type": "ratelimit", "name": "SEND_LIMIT", "namespace_id": "4102", "simple": {"limit": 30, "period": 60}},
     ]
     bindings.append({"type": "ratelimit", "name": "GLOBAL", "namespace_id": "4103", "simple": {"limit": 6000, "period": 60}})
-    bindings.append({"type": "ratelimit", "name": "CG_LIMIT", "namespace_id": "4104", "simple": {"limit": 60, "period": 60}})
+    bindings.append({"type": "ratelimit", "name": "CG_LIMIT", "namespace_id": "4104", "simple": {"limit": 25, "period": 60}})
     up = upstream()
     if up:
         bindings.append({"type": "secret_text", "name": "UPSTREAM", "text": up})
