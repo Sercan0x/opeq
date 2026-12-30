@@ -588,15 +588,19 @@ async function fundFlow(txid) {
   const wallet = await btc.ready();
   wallet.reserved = new Set([...reserved()].filter((o) => !rec.inputs.some((i) => `${i.txid}:${i.vout}` === o)));
   const plan = await QVa.fundingPlan(wallet, rec);
-  if (!(await ui.ask({ tag: tagFor(), title: `Lock ${btc.fmt(plan.send)} BTC in the vault`, rows: [["Lock fee", `${btc.fmt(plan.fee)} BTC`], ["Parts ready", String(rec.steps.length)]], notes: [{ text: isV3(rec.kind) ? "This goes straight to MARA Slipstream, a mining pool's public service, because normal nodes do not relay it. It confirms when that pool mines a block, often within a few hours. After it, your bitcoin can only leave through the solved parts." : "This sends a normal transaction. After it, your bitcoin can only leave through the solved parts." }] }, "Lock coins"))) { wallet.reserved = reserved(); return; }
+  const hidden = isV3(rec.kind) || (NET.mainnet && btc.alarm && btc.alarm());
+  const lockNote = isV3(rec.kind) ? "This goes straight to MARA Slipstream, a mining pool's public service, because normal nodes do not relay it. It confirms when that pool mines a block, often within a few hours. After it, your bitcoin can only leave through the solved parts."
+    : hidden ? "The quantum alarm is on, so this goes privately to MARA Slipstream instead of the public network, and its keys are not shown in the mempool. It confirms when that pool mines a block, often within a few hours. After it, your bitcoin can only leave through the solved parts."
+    : "This sends a normal transaction. After it, your bitcoin can only leave through the solved parts.";
+  if (!(await ui.ask({ tag: tagFor(), title: `Lock ${btc.fmt(plan.send)} BTC in the vault`, rows: [["Lock fee", `${btc.fmt(plan.fee)} BTC`], ["Parts ready", String(rec.steps.length)]], notes: [{ text: lockNote }] }, "Lock coins"))) { wallet.reserved = reserved(); return; }
   const tx = wallet.sign(plan);
   if (tx.txid !== rec.txid) throw new Error("the signed funding differs from the solved one; nothing was sent");
   rec.lockSent = Date.now();
   saveRec(rec);
   await persist();
-  try { await wallet.broadcast(tx, { private: isV3(rec.kind) }); }
+  try { await wallet.broadcast(tx, { private: hidden }); }
   catch (e) {
-    if (e.refused && !isV3(rec.kind) && (await txKnown(wallet, tx.txid).then((k) => !k.known && k.definite, () => false))) {
+    if (e.refused && !hidden && (await txKnown(wallet, tx.txid).then((k) => !k.known && k.definite, () => false))) {
       wallet.forget(tx.txid);
       const cur = byId(txid);
       if (cur) { delete cur.lockSent; saveRec(cur); }
