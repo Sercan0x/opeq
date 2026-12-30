@@ -381,7 +381,7 @@ async function tokenCheck(request, env, origin) {
   const { body, err } = await readJson(request, origin, 512);
   if (err) return err;
   if (Object.keys(body).some((k) => k !== "mint") || typeof body.mint !== "string" || !B58.test(body.mint)) return fail(origin, 400, -32602, "pass one Solana mint");
-  if (await ipLimited(env, request, "tc", 10)) return fail(origin, 429, -32005, "too many token checks, wait a minute");
+  if (await ipLimited(env, request, "tc", 6)) return fail(origin, 429, -32005, "too many token checks, wait a minute");
   const mint = body.mint;
   const key = new Request(`https://rpc.opeq.io/cache/tc/${mint}`);
   const hit = await caches.default.match(key);
@@ -410,7 +410,7 @@ async function tokenCheck(request, env, origin) {
     source: { safety: "coingecko", holders: "coingecko", trades: "coingecko", liquidity: "jupiter" }, at: new Date().toISOString(),
   };
   const text = JSON.stringify(out);
-  await caches.default.put(key, new Response(text, { headers: { "content-type": "application/json", "cache-control": `max-age=${jupDown ? 20 : 120}` } }));
+  await caches.default.put(key, new Response(text, { headers: { "content-type": "application/json", "cache-control": `max-age=${jupDown ? 20 : 900}` } }));
   return new Response(text, { headers: { ...cors(origin), "content-type": "application/json" } });
 }
 
