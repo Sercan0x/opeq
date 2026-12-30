@@ -85,6 +85,8 @@ export class EvmRpc {
   async code(a, block = "latest") { return await this.call("eth_getCode", [a, block]); }
 }
 
+export const CLOCK_SKEW_S = 600;
+
 export function takeoverPlan(now) {
   const deadline = Math.ceil((now + TAKEOVER_LEAD) / TAKEOVER_STEP) * TAKEOVER_STEP;
   return { deadline, leaf: TAKEOVER_LO + ((deadline / TAKEOVER_STEP) % (E.LEAVES - TAKEOVER_LO)) };
@@ -159,6 +161,12 @@ export class EvmChain {
     const b = Number((await this.check.call("eth_getBlockByNumber", ["latest", false])).timestamp);
     if (Math.abs(a - b) > 120) throw new Error("the two network sources disagree about the time, so nothing was signed. Try again in a minute");
     return Math.min(a, b);
+  }
+
+  async trustedNow() {
+    const t = await this.clock();
+    if (Math.abs(t - Date.now() / 1000) > CLOCK_SKEW_S) throw new Error("the network time is far from this computer's clock, so nothing was signed. Check the computer's date and time, then try again");
+    return t;
   }
 
   async seenBoth() {
@@ -592,8 +600,7 @@ export class EvmChain {
     const mine = old && old.epoch === st.epoch && old.pub_seed === st.pubSeed ? old : null;
     const used = new Set(mine ? mine.used || [] : []);
     const signed = mine ? mine.takeovers || [] : [];
-    const f = await this.fees();
-    const plan = takeoverPlan(f.now);
+    const plan = takeoverPlan(await this.trustedNow());
     if (plan.leaf < st.next) throw new Error("the network reports a key counter past the takeover keys, so nothing was signed");
     if (used.has(plan.leaf) && !signed.some((t) => t[0] === plan.leaf && t[1] === plan.deadline)) throw new Error(`this copy already used the takeover key for this half hour on an earlier try. Try again after ${new Date(plan.deadline * 1000).toLocaleTimeString()}, or rekey from the device that signs now`);
     const r = { id: this.key, epoch: st.epoch, next_leaf: mine ? mine.next_leaf : 0, pub_seed: st.pubSeed, root: st.root, leaves: b64(cur.leaves), active: false, used: [...new Set([...used, plan.leaf])], takeovers: [...signed.filter((t) => !(t[0] === plan.leaf && t[1] === plan.deadline)), [plan.leaf, plan.deadline]].slice(-64), rekeys: mine ? mine.rekeys || [] : [] };
@@ -604,7 +611,8 @@ export class EvmChain {
 
   async _rekey(r, leaf, pubSeed, root, leaves, progress, onHash, fixed) {
     const f = await this.fees();
-    if (fixed && (fixed.deadline <= f.now || fixed.deadline > f.now + 3600)) throw new Error("the network clock moved past this takeover window, try again");
+    const now = fixed ? await this.trustedNow() : f.now;
+    if (fixed && (fixed.deadline <= now || fixed.deadline > now + 3600)) throw new Error("the network clock moved past this takeover window, try again");
     const newPubSeed = fixed ? fixed.newPubSeed : crypto.getRandomValues(new Uint8Array(16));
     const rnd = fixed ? fixed.rnd : crypto.getRandomValues(new Uint8Array(16));
     const out = await this.run("evmSignRekey", { chainId: this.id, account: this.account, epoch: r.epoch, pubSeed, root, leaves, leaf, deadline: fixed ? fixed.deadline : f.now + DEADLINE_S, rnd, newPubSeed }, progress);
