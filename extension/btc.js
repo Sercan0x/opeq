@@ -73,7 +73,9 @@ async function tripwire(force) {
 async function recheck() {
   const strict = await TW.check(wallet.api, NETNAME, true);
   if (strict.errors) throw new Error("could not reach both coin servers to confirm; the alarm stays on. Try again later");
-  if (strict.level === "none") { saveTrip({ ...strict, cleared: true }); $("bt-ok").textContent = "both coin servers agree that nothing has moved; the alarm is cleared"; }
+  const loose = await TW.check(wallet.api, NETNAME, false);
+  if (strict.level === "none" && loose.level === "none" && !loose.errors) { saveTrip({ ...strict, cleared: true }); $("bt-ok").textContent = "both coin servers agree that nothing has moved; the alarm is cleared"; }
+  else if (strict.level === "none") $("bt-ok").textContent = loose.errors ? "a coin server stopped answering during the check; the alarm stays on. Try again later" : "the coin servers disagree about whether a watched coin moved; the alarm stays on";
   else { saveTrip(strict); $("bt-ok").textContent = "both coin servers confirm the move; the alarm stays on"; }
   paintTrip();
 }
