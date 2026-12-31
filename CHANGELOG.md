@@ -2,6 +2,12 @@
 
 Versions of the OPEQ wallet (Chrome extension and USB edition). The SDK, `@opeqlabs/sdk`, has its own numbers, given where they changed together. Dates are release dates.
 
+## 1.25.1 (2026-12-31)
+Security fixes from a full attack round of the code on 2026-12-30 (six reviewers, no critical or high findings):
+- EVM: the takeover key and its deadline use the time both network sources agree on, checked against the computer's clock, so a lying RPC cannot make two devices sign one key.
+- Bitcoin: the quantum alarm clears only when both coin servers answer and neither reports a watched coin moved.
+- Bitcoin: while the quantum alarm is on, a vault lock goes privately to MARA Slipstream instead of the public mempool.
+
 ## 1.25.0 (2026-12-29)
 - **Earn** on Solana: lend USDC or SOL through Jupiter Lend. The wallet builds the instructions itself from the lending program's seeds, checks them against the market on chain, bounds the shares received and burned, and test-runs every transaction before asking. The share token stays in the wallet behind the quantum-resistant signature.
 - A frozen lookup table (`BisKNvLBq25quz2ZA8qTpDHG5h56NoMuS9YYeZAEKr82`) with the 21 derived Jupiter Lend accounts, checked entry by entry.
