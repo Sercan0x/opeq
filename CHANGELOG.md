@@ -2,6 +2,9 @@
 
 Versions of the OPEQ wallet (Chrome extension and USB edition). The SDK, `@opeqlabs/sdk`, has its own numbers, given where they changed together. Dates are release dates.
 
+## 1.25.2 (2027-01-01)
+- Bridge paused. The Bridge tab is removed on Solana and EVM while Relay, the bridge provider, deals with a reported security incident. It comes back in a later release once Relay is confirmed safe. The wallet approved only the exact amount inside the same transaction as each deposit, so it leaves no open token approval to Relay.
+
 ## 1.25.1 (2026-12-31)
 Security fixes from a full attack round of the code on 2026-12-30 (six reviewers, no critical or high findings):
 - EVM: the takeover key and its deadline use the time both network sources agree on, checked against the computer's clock, so a lying RPC cannot make two devices sign one key.
